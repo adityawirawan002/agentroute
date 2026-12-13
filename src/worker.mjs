@@ -1895,6 +1895,9 @@ export default {
       if (path === "/robots.txt") {
         return textResponse(robotsTxt(origin));
       }
+      if (path === "/e4c9a17b3f5248d0a6e18c4b9d20f73a.txt") {
+        return textResponse("e4c9a17b3f5248d0a6e18c4b9d20f73a");
+      }
       if (path === "/sitemap.xml") {
         return new Response(sitemapXml(origin), {
           status: 200,
