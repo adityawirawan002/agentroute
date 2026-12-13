@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.adityawirawan002/agentroute",
-  "description": "Free 59-chain cross-chain bridge, DEX swap, and MEV-protected intent quotes plus unsigned transactions for AI agents (Relay, CoW Swap, KyberSwap, Jupiter Ultra). No API key, no KYC.",
+  "description": "Free 59-chain bridge, 7-chain swap & CoW MEV-protected quote API + MCP server. Zero API key.",
   "version": "2.0.0",
   "websiteUrl": "https://route.monis.dpdns.org",
   "repository": {
