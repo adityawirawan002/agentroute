@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.adityawirawan002/agentroute",
+  "description": "Free multi-chain swap quotes and unsigned transactions for AI agents. No API key.",
+  "version": "1.0.0",
+  "websiteUrl": "https://route.monis.dpdns.org",
+  "repository": {
+    "url": "https://github.com/adityawirawan002/agentroute",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://route.monis.dpdns.org/mcp"
+    }
+  ]
+}

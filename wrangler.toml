@@ -1,0 +1,22 @@
+name = "agentroute"
+main = "dist/worker.mjs"
+compatibility_date = "2026-12-13"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[vars]
+# Public, non-secret fee configuration. These are the defaults baked into the
+# Worker; override only if the public receiving address changes.
+EVM_FEE_BPS = "20"
+EVM_FEE_RECEIVER = "0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C"
+JUP_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
+JUP_REFERRAL_FEE_BPS = "50"
+RATE_LIMIT_PER_MIN = "120"
+# PUBLIC_ORIGIN = "https://route.monis.dpdns.org"
+
+# Custom domain (recommended). Uncomment both lines and run `npx wrangler deploy`.
+# [[routes]]
+# pattern = "route.monis.dpdns.org"
+# custom_domain = true

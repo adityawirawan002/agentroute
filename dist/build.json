@@ -1,0 +1,38 @@
+{
+  "name": "agentroute",
+  "version": "1.0.0",
+  "builtAt": "2026-12-13T09:51:56.494Z",
+  "file": "dist/worker.mjs",
+  "bytes": 105663,
+  "kb": 103.2,
+  "sha256": "c3bb04e7ec29f713c1d13174c488515449bce9140b17197d357a6975e68980bd",
+  "exportsFetch": true,
+  "zeroRuntimeDependencies": true,
+  "endpoints": [
+    "GET /api/health",
+    "GET /api/chains",
+    "GET /api/quote",
+    "POST /api/build",
+    "GET /api/fees",
+    "POST /mcp",
+    "GET /",
+    "GET /openapi.json",
+    "GET /llms.txt",
+    "GET /server.json"
+  ],
+  "chains": [
+    "base",
+    "arbitrum",
+    "ethereum",
+    "optimism",
+    "polygon",
+    "bsc",
+    "solana"
+  ],
+  "sourceBytes": {
+    "worker": 53910,
+    "page": 37472,
+    "openapi": 10632,
+    "server": 541
+  }
+}

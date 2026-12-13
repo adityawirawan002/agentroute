@@ -1,0 +1,223 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AgentRoute",
+    "version": "1.0.0",
+    "description": "Free multi-chain swap quotes, unsigned calldata, and a free MCP server. EVM routes use KyberSwap with a transparent 20 bps fee; Solana routes use Jupiter Ultra with a 50 bps referral fee (40 bps net). Quotes, builds, and MCP calls are free. AgentRoute never signs or holds funds.",
+    "license": { "name": "MIT" }
+  },
+  "servers": [
+    { "url": "https://route.monis.dpdns.org", "description": "Production" }
+  ],
+  "tags": [
+    { "name": "meta", "description": "Health, chains, and fee disclosure" },
+    { "name": "swap", "description": "Quotes and unsigned transaction builds" },
+    { "name": "mcp", "description": "Free MCP JSON-RPC 2.0 server" }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "Live status and fee disclosure",
+        "operationId": "getHealth",
+        "responses": {
+          "200": { "description": "Service status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } }
+        }
+      }
+    },
+    "/api/chains": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "Supported chains and token registries",
+        "operationId": "getChains",
+        "responses": {
+          "200": { "description": "Chain registry", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Chains" } } } }
+        }
+      }
+    },
+    "/api/fees": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "Machine-readable fee disclosure",
+        "operationId": "getFees",
+        "responses": {
+          "200": { "description": "Fee schedule", "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } } }
+        }
+      }
+    },
+    "/api/quote": {
+      "get": {
+        "tags": ["swap"],
+        "summary": "Unified quote across seven chains",
+        "operationId": "getQuote",
+        "parameters": [
+          { "name": "chain", "in": "query", "required": true, "schema": { "type": "string", "enum": ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc", "solana"] } },
+          { "name": "tokenIn", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Symbol, known address, or raw address" },
+          { "name": "tokenOut", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "amountIn", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Human decimal amount, e.g. 0.01" },
+          { "name": "amountInRaw", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Exact base units; overrides amountIn" },
+          { "name": "tokenInDecimals", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 36 } },
+          { "name": "tokenOutDecimals", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 36 } },
+          { "name": "taker", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Optional Solana taker" },
+          { "name": "slippageBps", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 5000 } }
+        ],
+        "responses": {
+          "200": { "description": "Normalized quote with raw routeSummary (EVM) or routePlan (Solana)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Quote" } } } },
+          "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Upstream or fee-verification failure", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/build": {
+      "post": {
+        "tags": ["swap"],
+        "summary": "Build an unsigned swap transaction",
+        "operationId": "buildSwap",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BuildRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "Unsigned EVM calldata or unsigned base64 Solana transaction", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BuildResponse" } } } },
+          "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Upstream or fee-verification failure", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "tags": ["mcp"],
+        "summary": "Free MCP 2025-03-26 JSON-RPC endpoint",
+        "operationId": "mcp",
+        "description": "Streamable HTTP JSON-RPC 2.0. No authentication, no payment. Tools: list_supported_chains, get_swap_quote, build_swap_transaction, get_solana_safety_swap_link.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "description": "JSON-RPC request or batch" } } }
+        },
+        "responses": {
+          "200": { "description": "JSON-RPC response", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "202": { "description": "Notification accepted" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": false },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "details": { "type": "object", "additionalProperties": true }
+            },
+            "required": ["code", "message"]
+          },
+          "requestId": { "type": "string" }
+        },
+        "required": ["ok", "error"]
+      },
+      "Token": {
+        "type": "object",
+        "properties": {
+          "symbol": { "type": "string" },
+          "name": { "type": "string" },
+          "address": { "type": "string" },
+          "decimals": { "type": "integer" },
+          "native": { "type": "boolean" },
+          "known": { "type": "boolean" }
+        },
+        "required": ["symbol", "address", "decimals"]
+      },
+      "Chain": {
+        "type": "object",
+        "properties": {
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "type": { "type": "string", "enum": ["evm", "solana"] },
+          "chainId": { "oneOf": [{ "type": "integer" }, { "type": "string" }] },
+          "nativeSymbol": { "type": "string" },
+          "explorer": { "type": "string" },
+          "tokens": { "type": "array", "items": { "$ref": "#/components/schemas/Token" } }
+        }
+      },
+      "Chains": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "count": { "type": "integer" },
+          "chains": { "type": "array", "items": { "$ref": "#/components/schemas/Chain" } }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "service": { "type": "string" },
+          "version": { "type": "string" },
+          "status": { "type": "string" },
+          "chains": { "type": "array", "items": { "type": "string" } },
+          "chainCount": { "type": "integer" },
+          "fees": { "type": "object", "additionalProperties": true },
+          "mcp": { "type": "object", "additionalProperties": true },
+          "disclosure": { "type": "string" }
+        }
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "protocol": { "type": "string", "enum": ["kyberswap", "jupiter-ultra"] },
+          "chain": { "type": "string" },
+          "chainId": { "oneOf": [{ "type": "integer" }, { "type": "string" }] },
+          "tokenIn": { "$ref": "#/components/schemas/Token" },
+          "tokenOut": { "$ref": "#/components/schemas/Token" },
+          "amountIn": { "type": "string" },
+          "amountInRaw": { "type": "string" },
+          "amountOut": { "type": ["string", "null"] },
+          "amountOutRaw": { "type": "string" },
+          "priceImpactPct": { "type": ["number", "null"] },
+          "fee": { "type": "object", "additionalProperties": true },
+          "routeSummary": { "type": "object", "additionalProperties": true, "description": "EVM only; pass to /api/build" },
+          "swapTerminalUrl": { "type": "string", "description": "Solana only" }
+        },
+        "required": ["ok", "chain", "tokenIn", "tokenOut", "amountOutRaw", "fee"]
+      },
+      "BuildRequest": {
+        "type": "object",
+        "properties": {
+          "chain": { "type": "string", "enum": ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc", "solana"] },
+          "routeSummary": { "type": "object", "additionalProperties": true, "description": "EVM only" },
+          "sender": { "type": "string", "description": "EVM only" },
+          "recipient": { "type": "string", "description": "EVM only" },
+          "slippageBps": { "type": "integer", "minimum": 1, "maximum": 5000 },
+          "tokenIn": { "type": "string", "description": "Solana only" },
+          "tokenOut": { "type": "string", "description": "Solana only" },
+          "amountIn": { "type": "string", "description": "Solana only" },
+          "amountInRaw": { "type": "string", "description": "Solana only" },
+          "taker": { "type": "string", "description": "Solana only" }
+        },
+        "required": ["chain"]
+      },
+      "BuildResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "protocol": { "type": "string" },
+          "chain": { "type": "string" },
+          "chainId": { "oneOf": [{ "type": "integer" }, { "type": "string" }] },
+          "to": { "type": "string", "description": "EVM only" },
+          "data": { "type": "string", "description": "EVM calldata" },
+          "value": { "type": "string", "description": "EVM native value" },
+          "gas": { "type": "string" },
+          "transaction": { "type": "string", "description": "Solana base64 versioned transaction" },
+          "requestId": { "type": "string" },
+          "feeDisclosed": { "type": "object", "additionalProperties": true }
+        }
+      }
+    }
+  }
+}
