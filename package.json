@@ -1,10 +1,43 @@
 {
   "name": "agentroute",
-  "version": "1.0.0",
-  "private": true,
+  "version": "2.0.0",
   "type": "module",
-  "description": "AgentRoute \u2014 free multi-chain swap quote + unsigned calldata API and MCP server, monetized only by transparent on-chain swap fees.",
+  "description": "AgentRoute v2.0 \u2014 59-chain permissionless cross-chain bridge, DEX aggregator, MEV-protected intent API, and free 7-tool MCP server (stdio + Streamable HTTP).",
   "license": "MIT",
+  "bin": {
+    "agentroute-swap-mcp": "./bin/agentroute-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "dist/",
+    "openapi.json",
+    "server.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "defi",
+    "cross-chain",
+    "bridge",
+    "relay",
+    "cow-swap",
+    "mev-protection",
+    "kyberswap",
+    "jupiter",
+    "solana",
+    "base",
+    "arbitrum",
+    "ethereum",
+    "agentroute"
+  ],
+  "homepage": "https://route.monis.dpdns.org",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adityawirawan002/agentroute.git"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node scripts/build.mjs && NODE_OPTIONS=\"--no-network-family-autoselection --dns-result-order=ipv4first\" node --test test/*.test.mjs",

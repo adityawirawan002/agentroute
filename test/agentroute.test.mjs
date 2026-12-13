@@ -1,16 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
 import worker, {
   CHAIN_KEYS,
+  COW_CHAIN_KEYS,
+  COW_FEE_BPS,
+  COW_SETTLEMENT,
   EVM_FEE_RECEIVER,
   JUP_REFERRAL_ACCOUNT,
   JUP_REFERRAL_FEE_BPS,
   MCP_PROTOCOL,
+  RELAY_FEE_BPS,
+  VERSION,
   formatUnits,
   parseAmount,
+  resetBridgeChainsCache,
+  verifyCowFee,
   verifyJupiterFee,
-  verifyKyberFee
+  verifyKyberFee,
+  verifyRelayFee
 } from "../dist/worker.mjs";
+import {
+  VERSION as BRIDGE_VERSION,
+  parseCliArgs,
+  runCli,
+  startStdioBridge
+} from "../bin/agentroute-mcp.mjs";
 
 const ORIGIN = "https://route.monis.dpdns.org";
 const SKIP_LIVE = process.env.AGENTROUTE_SKIP_LIVE === "1";
@@ -132,22 +147,105 @@ function jupOrder(overrides = {}) {
   };
 }
 
+function relayChainsMock() {
+  return {
+    chains: [
+      { id: 1, name: "ethereum", displayName: "Ethereum", vmType: "evm", currency: { symbol: "ETH", address: "0x0000000000000000000000000000000000000000", decimals: 18 }, disabled: false },
+      { id: 8453, name: "base", displayName: "Base", vmType: "evm", currency: { symbol: "ETH", address: "0x0000000000000000000000000000000000000000", decimals: 18 }, disabled: false },
+      { id: 42161, name: "arbitrum", displayName: "Arbitrum", vmType: "evm", currency: { symbol: "ETH", address: "0x0000000000000000000000000000000000000000", decimals: 18 }, disabled: false },
+      { id: 792703809, name: "solana", displayName: "Solana", vmType: "svm", currency: { symbol: "SOL", address: "11111111111111111111111111111111", decimals: 9 }, disabled: false },
+      { id: 999999, name: "disabled-chain", displayName: "Disabled", vmType: "evm", disabled: true }
+    ]
+  };
+}
+
+function relayQuoteMock(overrides = {}) {
+  return {
+    requestId: "0xrelayreq123",
+    steps: [
+      {
+        id: "deposit",
+        kind: "transaction",
+        action: "Confirm transaction in your wallet",
+        items: [{ status: "incomplete", data: { from: "0x000000000000000000000000000000000000dEaD", to: "0xf70da97812cb96acdf810712aa562db8dfa3dbef", data: "0x1234", value: "10000000000000000", chainId: 8453 } }]
+      }
+    ],
+    fees: {
+      gas: { amount: "233212668579", amountFormatted: "0.000000233212668579", amountUsd: "0.0003" },
+      relayer: { amount: "21764902478723", amountFormatted: "0.00002176", amountUsd: "0.032" },
+      app: {
+        currency: { chainId: 8453, address: "0x0000000000000000000000000000000000000000", symbol: "ETH", decimals: 18 },
+        amount: "25000000000000",
+        amountFormatted: "0.000025",
+        amountUsd: "0.037"
+      }
+    },
+    details: {
+      operation: "swap",
+      currencyIn: { currency: { chainId: 8453, symbol: "ETH", decimals: 18 }, amount: "10000000000000000", amountFormatted: "0.01", amountUsd: "14.81" },
+      currencyOut: { currency: { chainId: 42161, symbol: "USDC", decimals: 6 }, amount: "14729473", amountFormatted: "14.729473", amountUsd: "14.73" },
+      rate: "1472.9473",
+      timeEstimate: 1,
+      totalImpact: { usd: "-0.08", percent: "-0.56" }
+    },
+    ...overrides
+  };
+}
+
+function cowQuoteMock(overrides = {}) {
+  const appData = JSON.stringify({
+    version: "1.3.0",
+    appCode: "AgentRoute",
+    metadata: { partnerFee: { bps: 25, recipient: EVM_FEE_RECEIVER } }
+  });
+  return {
+    quote: {
+      sellToken: "0x4200000000000000000000000000000000000006",
+      buyToken: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      receiver: "0x0000000000000000000000000000000000000000",
+      sellAmount: "9998482966600000",
+      buyAmount: "14813517",
+      validTo: 1797174989,
+      appData,
+      appDataHash: "0x9395d1a65567063dbf423a2baed01c05bc3a0cbd3c25021225dd9cccb2d5fd95",
+      feeAmount: "1517033400000",
+      kind: "sell",
+      partiallyFillable: false,
+      sellTokenBalance: "erc20",
+      buyTokenBalance: "erc20",
+      signingScheme: "eip712"
+    },
+    from: "0x000000000000000000000000000000000000dead",
+    expiration: "2026-12-13T14:48:29.690893304Z",
+    id: 999750067,
+    verified: true,
+    protocolFeeBps: "2",
+    ...overrides
+  };
+}
+
 test("GET /api/health reports seven chains and both fee rails", async (t) => {
   noFetch(t);
   const { response, body } = await callJson("/api/health");
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.service, "agentroute");
+  assert.equal(body.version, "2.0.0");
   assert.equal(body.chainCount, 7);
+  assert.equal(body.bridgeChainCount, 59);
+  assert.deepEqual(body.mevChains, COW_CHAIN_KEYS);
   assert.deepEqual(body.chains, ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc", "solana"]);
   assert.equal(body.fees.evm.bps, 20);
   assert.equal(body.fees.evm.receiver, EVM_FEE_RECEIVER);
+  assert.equal(body.fees.bridge.bps, 25);
+  assert.equal(body.fees.mev.bps, 25);
   assert.equal(body.fees.solana.bps, 50);
   assert.equal(body.fees.solana.netBps, 40);
   assert.equal(body.fees.solana.referralAccount, JUP_REFERRAL_ACCOUNT);
   assert.equal(body.mcp.auth, "none");
   assert.equal(body.mcp.price, "free");
   assert.equal(body.mcp.protocolVersion, MCP_PROTOCOL);
+  assert.equal(body.mcp.tools.length, 7);
   assert.match(body.disclosure, /20 bps/);
 });
 
@@ -424,7 +522,7 @@ test("MCP initialize negotiates 2025-03-26 and advertises tools", async (t) => {
   assert.match(body.result.instructions, /No auth/);
 });
 
-test("MCP tools/list returns exactly the four advertised tools", async (t) => {
+test("MCP tools/list returns all seven advertised v2.0 tools", async (t) => {
   noFetch(t);
   const { response, body } = await callJson("/mcp", {
     method: "POST",
@@ -437,7 +535,10 @@ test("MCP tools/list returns exactly the four advertised tools", async (t) => {
     "list_supported_chains",
     "get_swap_quote",
     "build_swap_transaction",
-    "get_solana_safety_swap_link"
+    "get_solana_safety_swap_link",
+    "list_bridge_chains",
+    "get_cross_chain_bridge_quote",
+    "get_mev_protected_quote"
   ]);
   for (const tool of body.result.tools) {
     assert.equal(tool.inputSchema.type, "object");
@@ -599,22 +700,31 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const openapi = await callJson("/openapi.json");
   assert.equal(openapi.response.status, 200);
   assert.equal(openapi.body.openapi, "3.1.0");
+  assert.equal(openapi.body.info.version, "2.0.0");
   assert.ok(openapi.body.paths["/api/quote"]);
   assert.ok(openapi.body.paths["/api/build"]);
+  assert.ok(openapi.body.paths["/api/bridge/chains"]);
+  assert.ok(openapi.body.paths["/api/bridge/quote"]);
+  assert.ok(openapi.body.paths["/api/mev-quote"]);
   assert.ok(openapi.body.paths["/mcp"]);
 
   const server = await callJson("/server.json");
   assert.equal(server.response.status, 200);
   assert.equal(server.body.name, "io.github.adityawirawan002/agentroute");
+  assert.equal(server.body.version, "2.0.0");
   assert.equal(server.body.remotes[0].url, "https://route.monis.dpdns.org/mcp");
 
   const llms = await call("/llms.txt");
   const llmsText = await llms.text();
   assert.match(llmsText, /POST https:\/\/route\.monis\.dpdns\.org\/mcp/);
   assert.match(llmsText, /20 bps/);
+  assert.match(llmsText, /\/api\/bridge\/quote/);
+  assert.match(llmsText, /\/api\/mev-quote/);
 
   const fees = await callJson("/api/fees");
   assert.equal(fees.body.evm.bps, 20);
+  assert.equal(fees.body.bridge.bps, 25);
+  assert.equal(fees.body.mev.bps, 25);
   assert.equal(fees.body.solana.netBps, 40);
 
   const wellKnown = await callJson("/.well-known/agentroute.json");
@@ -679,6 +789,220 @@ test("fee verifiers reject missing, altered, and non-bps fee blocks", () => {
   assert.equal(verifyKyberFee({ feeAmount: "20", chargeFeeBy: "currency_in", isInBps: false, feeReceiver: KYBER_RECEIVER }).ok, false);
   assert.equal(verifyJupiterFee({ feeBps: 50, referralAccount: JUP_REFERRAL_ACCOUNT }).ok, true);
   assert.equal(verifyJupiterFee({ feeBps: JUP_REFERRAL_FEE_BPS, referralAccount: "other" }).ok, false);
+  assert.equal(verifyRelayFee(relayQuoteMock()).ok, true);
+  assert.equal(verifyRelayFee(relayQuoteMock({ fees: { app: { amount: "0" } } })).ok, false);
+  assert.equal(verifyRelayFee(relayQuoteMock({ fees: {} })).ok, false);
+  assert.equal(verifyCowFee(cowQuoteMock()).ok, true);
+  assert.equal(verifyCowFee(cowQuoteMock({ verified: false })).ok, false);
+});
+
+// ---------------------------------------------------------------------------
+// v2.0 Relay.link cross-chain bridge & CoW Swap MEV-protected unit tests
+// ---------------------------------------------------------------------------
+
+test("GET /api/bridge/chains fetches, filters disabled chains, and caches", async (t) => {
+  resetBridgeChainsCache();
+  let calls = 0;
+  withFetch(t, async (url, init) => {
+    calls += 1;
+    assert.equal(url, "https://api.relay.link/chains");
+    assert.match(init.headers["user-agent"], /AgentRoute\/2\.0/);
+    return json(relayChainsMock());
+  });
+  const first = await callJson("/api/bridge/chains");
+  assert.equal(first.response.status, 200);
+  assert.equal(first.body.ok, true);
+  assert.equal(first.body.protocol, "relay");
+  assert.equal(first.body.count, 4);
+  assert.equal(first.body.cached, false);
+  assert.equal(first.body.feeBps, RELAY_FEE_BPS);
+
+  const second = await callJson("/api/bridge/chains");
+  assert.equal(second.response.status, 200);
+  assert.equal(second.body.cached, true);
+  assert.equal(calls, 1);
+  resetBridgeChainsCache();
+});
+
+test("GET & POST /api/bridge/quote inject 25 bps appFees and normalize steps", async (t) => {
+  let seenBody;
+  let seenHeaders;
+  withFetch(t, async (url, init) => {
+    assert.equal(url, "https://api.relay.link/quote");
+    seenHeaders = init.headers;
+    seenBody = JSON.parse(init.body);
+    return json(relayQuoteMock());
+  });
+  const getRes = await callJson("/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01");
+  assert.equal(getRes.response.status, 200);
+  assert.match(seenHeaders["user-agent"], /AgentRoute\/2\.0/);
+  assert.equal(seenBody.originChainId, 8453);
+  assert.equal(seenBody.destinationChainId, 42161);
+  assert.equal(seenBody.originCurrency, "0x0000000000000000000000000000000000000000");
+  assert.equal(seenBody.destinationCurrency, ARB_USDC);
+  assert.equal(seenBody.amount, "10000000000000000");
+  assert.equal(seenBody.tradeType, "EXACT_INPUT");
+  assert.deepEqual(seenBody.appFees, [{ recipient: EVM_FEE_RECEIVER, fee: "25" }]);
+  assert.equal(getRes.body.ok, true);
+  assert.equal(getRes.body.protocol, "relay");
+  assert.equal(getRes.body.fee.bps, 25);
+  assert.equal(getRes.body.fee.verified, true);
+  assert.equal(getRes.body.fee.amount, "25000000000000");
+  assert.equal(getRes.body.steps.length, 1);
+  assert.equal(getRes.body.userPlaceholderUsed, true);
+
+  const postRes = await callJson("/api/bridge/quote", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      originChain: "base",
+      destinationChain: "arbitrum",
+      originCurrency: "ETH",
+      destinationCurrency: "USDC",
+      amount: "0.01",
+      user: EVM_SENDER
+    })
+  });
+  assert.equal(postRes.response.status, 200);
+  assert.equal(seenBody.user, EVM_SENDER);
+  assert.equal(postRes.body.userPlaceholderUsed, false);
+});
+
+test("Bridge quote fails closed when Relay omits or zeroes fees.app", async (t) => {
+  withFetch(t, async () => json(relayQuoteMock({ fees: { gas: { amount: "1" }, app: { amount: "0" } } })));
+  const { response, body } = await callJson("/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01");
+  assert.equal(response.status, 502);
+  assert.equal(body.error.code, "FEE_NOT_APPLIED");
+  assert.equal(body.error.details.fee.checks.amountNonzero, false);
+});
+
+test("GET & POST /api/mev-quote inject 25 bps partnerFee and return EIP-712 order", async (t) => {
+  let seenUrl;
+  let seenBody;
+  withFetch(t, async (url, init) => {
+    seenUrl = url;
+    seenBody = JSON.parse(init.body);
+    return json(cowQuoteMock());
+  });
+  const { response, body } = await callJson("/api/mev-quote?chain=base&sellToken=WETH&buyToken=USDC&amountIn=0.01");
+  assert.equal(response.status, 200);
+  assert.equal(seenUrl, "https://api.cow.fi/base/api/v1/quote");
+  assert.equal(seenBody.sellToken, "0x4200000000000000000000000000000000000006");
+  assert.equal(seenBody.buyToken, BASE_USDC);
+  assert.equal(seenBody.kind, "sell");
+  assert.equal(seenBody.sellAmountBeforeFee, "10000000000000000");
+  const appData = JSON.parse(seenBody.appData);
+  assert.equal(appData.metadata.partnerFee.bps, COW_FEE_BPS);
+  assert.equal(appData.metadata.partnerFee.recipient, EVM_FEE_RECEIVER);
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "cow-swap");
+  assert.equal(body.mevProtected, true);
+  assert.equal(body.verified, true);
+  assert.equal(body.fee.bps, 25);
+  assert.equal(body.fee.verified, true);
+  assert.equal(body.eip712.domain.verifyingContract, COW_SETTLEMENT);
+  assert.equal(body.eip712.domain.chainId, 8453);
+  assert.equal(body.eip712.primaryType, "Order");
+  assert.equal(body.orderSubmissionUrl, "https://api.cow.fi/base/api/v1/orders");
+
+  // Auto-wrap ETH -> WETH on POST
+  const postRes = await callJson("/api/mev-quote", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chain: "base", sellToken: "ETH", buyToken: "USDC", amountIn: "0.01", from: EVM_SENDER })
+  });
+  assert.equal(postRes.response.status, 200);
+  assert.equal(postRes.body.sellToken.symbol, "WETH");
+  assert.equal(postRes.body.sellTokenAutoWrappedFrom, "ETH");
+  assert.equal(postRes.body.fromPlaceholderUsed, false);
+});
+
+test("MEV quote fails closed when CoW Swap returns verified=false or missing partnerFee", async (t) => {
+  withFetch(t, async () => json(cowQuoteMock({ verified: false })));
+  const { response, body } = await callJson("/api/mev-quote?chain=base&sellToken=WETH&buyToken=USDC&amountIn=0.01");
+  assert.equal(response.status, 502);
+  assert.equal(body.error.code, "FEE_NOT_APPLIED");
+  assert.equal(body.error.details.fee.checks.verifiedOk, false);
+});
+
+test("MCP tools/call supports list_bridge_chains, get_cross_chain_bridge_quote, get_mev_protected_quote", async (t) => {
+  resetBridgeChainsCache();
+  withFetch(t, async (url) => {
+    if (url === "https://api.relay.link/chains") return json(relayChainsMock());
+    if (url === "https://api.relay.link/quote") return json(relayQuoteMock());
+    if (url === "https://api.cow.fi/base/api/v1/quote") return json(cowQuoteMock());
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const cRes = await callJson("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "list_bridge_chains", arguments: {} } })
+  });
+  assert.equal(cRes.body.result.isError, false);
+  assert.equal(cRes.body.result.structuredContent.count, 4);
+
+  const bRes = await callJson("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 21,
+      method: "tools/call",
+      params: {
+        name: "get_cross_chain_bridge_quote",
+        arguments: { originChain: "base", destinationChain: "arbitrum", originCurrency: "ETH", destinationCurrency: "USDC", amount: "0.01" }
+      }
+    })
+  });
+  assert.equal(bRes.body.result.isError, false);
+  assert.equal(bRes.body.result.structuredContent.protocol, "relay");
+  assert.equal(bRes.body.result.structuredContent.fee.bps, 25);
+
+  const mRes = await callJson("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 22,
+      method: "tools/call",
+      params: {
+        name: "get_mev_protected_quote",
+        arguments: { chain: "base", sellToken: "WETH", buyToken: "USDC", amountIn: "0.01" }
+      }
+    })
+  });
+  assert.equal(mRes.body.result.isError, false);
+  assert.equal(mRes.body.result.structuredContent.protocol, "cow-swap");
+  assert.equal(mRes.body.result.structuredContent.verified, true);
+  resetBridgeChainsCache();
+});
+
+test("Embedded zero-dep stdio bridge (bin/agentroute-mcp.mjs) forwards all 7 MCP tools", async () => {
+  assert.equal(BRIDGE_VERSION, VERSION);
+  const parsed = parseCliArgs(["--bridge", "base", "arbitrum", "ETH", "USDC", "0.01", "--json"]);
+  assert.deepEqual(parsed.bridge, { originChain: "base", destinationChain: "arbitrum", originCurrency: "ETH", destinationCurrency: "USDC", amount: "0.01" });
+  assert.equal(parsed.json, true);
+
+  const helpOut = [];
+  const helpCode = await runCli(["--help"], { output: { write: (s) => helpOut.push(s) } });
+  assert.equal(helpCode, 0);
+  assert.match(helpOut.join(""), /agentroute-swap-mcp/);
+
+  const input = new PassThrough();
+  const chunks = [];
+  const output = { write: (s) => chunks.push(s) };
+  const mockFetch = async (url, init) => worker.fetch(new Request(url, init), {}, {});
+  const bridge = startStdioBridge({ input, output, endpoint: `${ORIGIN}/mcp`, fetchImpl: mockFetch });
+  input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } })}\n`);
+  input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })}\n`);
+  input.end();
+  await bridge.done;
+
+  const lines = chunks.join("").trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].result.serverInfo.version, "2.0.0");
+  assert.equal(lines[1].result.tools.length, 7);
 });
 
 // ---------------------------------------------------------------------------
@@ -720,4 +1044,42 @@ test("LIVE: Solana SOL→USDC order echoes feeBps=50 and the referral account", 
   assert.equal(body.fee.verified, true);
   assert.ok(BigInt(body.amountOutRaw) > 0n);
   console.log(`LIVE solana: ${body.amountIn} SOL -> ${body.amountOut} USDC; feeBps=${body.feeBps} referral=${body.referralAccount}`);
+});
+
+test("LIVE: Relay.link /api/bridge/chains returns 59 live chains", { skip: SKIP_LIVE }, async () => {
+  resetBridgeChainsCache();
+  const { response, body } = await callJson("/api/bridge/chains");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "relay");
+  assert.ok(body.count >= 50, `Expected >=50 live Relay chains, got ${body.count}`);
+  console.log(`LIVE relay chains: count=${body.count} feeBps=${body.feeBps}`);
+});
+
+test("LIVE: Relay.link Base ETH→Arbitrum USDC bridge quote echoes 25 bps fees.app", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "relay");
+  assert.equal(body.fee.bps, 25);
+  assert.equal(body.fee.verified, true);
+  assert.ok(BigInt(body.fee.amount) > 0n);
+  assert.ok(Array.isArray(body.steps) && body.steps.length > 0);
+  assert.ok(BigInt(body.amountOutRaw) > 0n);
+  console.log(`LIVE relay bridge: ${body.amountIn} Base ETH -> ${body.amountOut} Arb USDC; appFee=${body.fee.amountFormatted} ETH ($${body.fee.amountUsd}) steps=${body.steps.length} eta=${body.timeEstimateSeconds}s`);
+});
+
+test("LIVE: CoW Swap Base WETH→USDC MEV-protected quote confirms verified=true & 25 bps partnerFee", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/mev-quote?chain=base&sellToken=WETH&buyToken=USDC&amountIn=0.01");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "cow-swap");
+  assert.equal(body.mevProtected, true);
+  assert.equal(body.verified, true);
+  assert.equal(body.fee.bps, 25);
+  assert.equal(body.fee.verified, true);
+  assert.equal(body.fee.receiver, EVM_FEE_RECEIVER);
+  assert.ok(BigInt(body.buyAmountRaw) > 0n);
+  assert.equal(body.eip712.domain.verifyingContract, COW_SETTLEMENT);
+  console.log(`LIVE cow mev: ${body.sellAmountBeforeFee} Base WETH -> ${body.buyAmount} USDC; verified=${body.verified} partnerFee=${body.fee.bps}bps quoteId=${body.quoteId}`);
 });

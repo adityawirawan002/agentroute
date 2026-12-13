@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentRoute",
-    "version": "1.0.0",
-    "description": "Free multi-chain swap quotes, unsigned calldata, and a free MCP server. EVM routes use KyberSwap with a transparent 20 bps fee; Solana routes use Jupiter Ultra with a 50 bps referral fee (40 bps net). Quotes, builds, and MCP calls are free. AgentRoute never signs or holds funds.",
+    "version": "2.0.0",
+    "description": "59-chain permissionless cross-chain bridge, DEX aggregator, MEV-protected intent API, and free 7-tool MCP server. Cross-chain routes use Relay.link (25 bps appFee); MEV-protected intents use CoW Swap (25 bps partnerFee); single-chain EVM routes use KyberSwap (20 bps); Solana routes use Jupiter Ultra V2 (50 bps referral / 40 bps net). Quotes, builds, and MCP calls are free. AgentRoute never signs or holds funds.",
     "license": { "name": "MIT" }
   },
   "servers": [
@@ -11,8 +11,10 @@
   ],
   "tags": [
     { "name": "meta", "description": "Health, chains, and fee disclosure" },
-    { "name": "swap", "description": "Quotes and unsigned transaction builds" },
-    { "name": "mcp", "description": "Free MCP JSON-RPC 2.0 server" }
+    { "name": "swap", "description": "Single-chain quotes and unsigned transaction builds" },
+    { "name": "bridge", "description": "59-chain cross-chain bridge and swap quotes via Relay.link (25 bps)" },
+    { "name": "mev", "description": "MEV-protected gasless batch-auction intents via CoW Swap (25 bps)" },
+    { "name": "mcp", "description": "Free 7-tool MCP JSON-RPC 2.0 server" }
   ],
   "paths": {
     "/api/health": {
@@ -84,12 +86,96 @@
         }
       }
     },
+    "/api/bridge/chains": {
+      "get": {
+        "tags": ["bridge"],
+        "summary": "Live cached 59-chain Relay.link bridge & swap directory",
+        "operationId": "getBridgeChains",
+        "responses": {
+          "200": { "description": "59 supported cross-chain bridge chains", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BridgeChains" } } } },
+          "502": { "description": "Upstream error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/bridge/quote": {
+      "get": {
+        "tags": ["bridge"],
+        "summary": "59-chain cross-chain bridge & swap quote via Relay.link (25 bps appFee)",
+        "operationId": "getBridgeQuote",
+        "parameters": [
+          { "name": "originChain", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Origin chain key or numeric chainId (e.g. base, 8453, solana)" },
+          { "name": "destinationChain", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Destination chain key or numeric chainId (e.g. arbitrum, 42161)" },
+          { "name": "originCurrency", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Origin token symbol or contract address" },
+          { "name": "destinationCurrency", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Destination token symbol or contract address" },
+          { "name": "amount", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Human decimal amount, e.g. 0.01" },
+          { "name": "amountRaw", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Exact base-unit amount; overrides amount" },
+          { "name": "user", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Optional sender address; defaults to read-only placeholder" },
+          { "name": "recipient", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Optional recipient address on destination chain" },
+          { "name": "slippageBps", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 5000 } }
+        ],
+        "responses": {
+          "200": { "description": "Normalized cross-chain quote with executable steps and verified 25 bps appFee", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BridgeQuote" } } } },
+          "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Upstream or fee-verification failure", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["bridge"],
+        "summary": "59-chain cross-chain bridge & swap quote via Relay.link (JSON body)",
+        "operationId": "postBridgeQuote",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BridgeQuoteRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "Normalized cross-chain quote with executable steps and verified 25 bps appFee", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BridgeQuote" } } } },
+          "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Upstream or fee-verification failure", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/mev-quote": {
+      "get": {
+        "tags": ["mev"],
+        "summary": "MEV-protected CoW Swap intent quote (25 bps partnerFee)",
+        "operationId": "getMevQuote",
+        "parameters": [
+          { "name": "chain", "in": "query", "required": true, "schema": { "type": "string", "enum": ["ethereum", "base", "arbitrum", "gnosis"] } },
+          { "name": "sellToken", "in": "query", "required": true, "schema": { "type": "string" }, "description": "ERC-20 sell token symbol (e.g. WETH, USDC, WXDAI) or 0x address" },
+          { "name": "buyToken", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Buy token symbol or 0x address" },
+          { "name": "amountIn", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Human decimal amount, e.g. 0.01" },
+          { "name": "sellAmountBeforeFee", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Exact base-unit sell amount before fee" },
+          { "name": "from", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Optional trader EVM address" },
+          { "name": "receiver", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "slippageBps", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 5000 } }
+        ],
+        "responses": {
+          "200": { "description": "Verified MEV-protected CoW Swap quote + EIP-712 order params", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MevQuote" } } } },
+          "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Upstream or fee-verification failure", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["mev"],
+        "summary": "MEV-protected CoW Swap intent quote (JSON body)",
+        "operationId": "postMevQuote",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MevQuoteRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "Verified MEV-protected CoW Swap quote + EIP-712 order params", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MevQuote" } } } },
+          "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Upstream or fee-verification failure", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/mcp": {
       "post": {
         "tags": ["mcp"],
         "summary": "Free MCP 2025-03-26 JSON-RPC endpoint",
         "operationId": "mcp",
-        "description": "Streamable HTTP JSON-RPC 2.0. No authentication, no payment. Tools: list_supported_chains, get_swap_quote, build_swap_transaction, get_solana_safety_swap_link.",
+        "description": "Streamable HTTP JSON-RPC 2.0. No authentication, no payment. 7 free tools: list_supported_chains, get_swap_quote, build_swap_transaction, get_solana_safety_swap_link, list_bridge_chains, get_cross_chain_bridge_quote, get_mev_protected_quote.",
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "type": "object", "description": "JSON-RPC request or batch" } } }
@@ -216,6 +302,77 @@
           "transaction": { "type": "string", "description": "Solana base64 versioned transaction" },
           "requestId": { "type": "string" },
           "feeDisclosed": { "type": "object", "additionalProperties": true }
+        }
+      },
+      "BridgeChains": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "protocol": { "type": "string", "const": "relay" },
+          "count": { "type": "integer" },
+          "cached": { "type": "boolean" },
+          "feeBps": { "type": "integer" },
+          "feeReceiver": { "type": "string" },
+          "chains": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        }
+      },
+      "BridgeQuoteRequest": {
+        "type": "object",
+        "properties": {
+          "originChain": { "type": "string" },
+          "destinationChain": { "type": "string" },
+          "originCurrency": { "type": "string" },
+          "destinationCurrency": { "type": "string" },
+          "amount": { "type": "string" },
+          "amountRaw": { "type": "string" },
+          "user": { "type": "string" },
+          "recipient": { "type": "string" },
+          "slippageBps": { "type": "integer", "minimum": 1, "maximum": 5000 }
+        },
+        "required": ["originChain", "destinationChain", "originCurrency", "destinationCurrency"]
+      },
+      "BridgeQuote": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "protocol": { "type": "string", "const": "relay" },
+          "requestId": { "type": ["string", "null"] },
+          "originChainId": { "type": "integer" },
+          "destinationChainId": { "type": "integer" },
+          "amountIn": { "type": "string" },
+          "amountOut": { "type": ["string", "null"] },
+          "timeEstimateSeconds": { "type": ["number", "null"] },
+          "fee": { "type": "object", "additionalProperties": true },
+          "steps": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        }
+      },
+      "MevQuoteRequest": {
+        "type": "object",
+        "properties": {
+          "chain": { "type": "string", "enum": ["ethereum", "base", "arbitrum", "gnosis"] },
+          "sellToken": { "type": "string" },
+          "buyToken": { "type": "string" },
+          "amountIn": { "type": "string" },
+          "sellAmountBeforeFee": { "type": "string" },
+          "from": { "type": "string" },
+          "receiver": { "type": "string" },
+          "slippageBps": { "type": "integer", "minimum": 1, "maximum": 5000 }
+        },
+        "required": ["chain", "sellToken", "buyToken"]
+      },
+      "MevQuote": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "protocol": { "type": "string", "const": "cow-swap" },
+          "mevProtected": { "type": "boolean", "const": true },
+          "chain": { "type": "string" },
+          "verified": { "type": "boolean" },
+          "buyAmount": { "type": ["string", "null"] },
+          "fee": { "type": "object", "additionalProperties": true },
+          "quote": { "type": "object", "additionalProperties": true },
+          "eip712": { "type": "object", "additionalProperties": true },
+          "orderSubmissionUrl": { "type": "string" }
         }
       }
     }

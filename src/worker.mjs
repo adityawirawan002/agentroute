@@ -1,30 +1,44 @@
 /**
- * AgentRoute v1.0.0 — one free multi-chain swap API + MCP server.
+ * AgentRoute v2.0.0 — 59-chain permissionless cross-chain bridge, DEX aggregator,
+ * MEV-protected intent API, and free 7-tool MCP server.
  *
  * Zero runtime dependencies. Zero custody. Zero signing.
- * EVM quotes/builds go through KyberSwap with a transparent 20 bps fee.
- * Solana quotes/builds go through Jupiter Ultra with a 50 bps referral fee
- * (40 bps net after Jupiter's share). Quotes and MCP calls are always free.
+ * - Cross-chain bridge & swap (59 chains): Relay.link with transparent 25 bps appFee.
+ * - MEV-protected intents (Ethereum, Base, Arbitrum, Gnosis): CoW Swap with transparent 25 bps partnerFee.
+ * - Single-chain EVM swaps (6 chains): KyberSwap with transparent 20 bps fee.
+ * - Solana swaps: Jupiter Ultra V2 with 50 bps referral fee (40 bps net after Jupiter's share).
+ * Quotes, builds, and MCP calls are always free.
  *
  * Generated bundle: dist/worker.mjs (see scripts/build.mjs).
  */
 
-const VERSION = "1.0.0";
+const VERSION = "2.0.0";
 const SERVICE = "agentroute";
+const USER_AGENT = "AgentRoute/2.0 (+https://route.monis.dpdns.org)";
 
 const EVM_FEE_BPS = 20;
 const EVM_FEE_RECEIVER = "0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C";
+const RELAY_FEE_BPS = 25;
+const COW_FEE_BPS = 25;
 const JUP_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV";
 const JUP_REFERRAL_FEE_BPS = 50;
 const JUP_NET_FEE_BPS = 40;
 
 const KYBER_BASE = "https://aggregator-api.kyberswap.com";
 const JUP_BASE = "https://api.jup.ag/swap/v2";
+const RELAY_BASE = "https://api.relay.link";
+const COW_BASE = "https://api.cow.fi";
+const COW_SETTLEMENT = "0x9008D19f58AAbD9eD0D60971565AA8510560ab41";
+const COW_VAULT_RELAYER = "0xC92E8bdf79f0507f65a392b0ab4667716BFE0110";
 const SWAP_TERMINAL = "https://swap.monis.dpdns.org";
 const DEFAULT_ORIGIN = "https://route.monis.dpdns.org";
 const MCP_PROTOCOL = "2025-03-26";
 
 const NATIVE_EVM = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+const ZERO_EVM = "0x0000000000000000000000000000000000000000";
+const DEFAULT_QUOTE_USER = "0x000000000000000000000000000000000000dEaD";
+const RELAY_SOLANA_NATIVE = "11111111111111111111111111111111";
+const RELAY_CHAINS_TTL_MS = 5 * 60 * 1000;
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_SOL = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
@@ -171,12 +185,92 @@ const CHAINS = {
   }
 };
 
+const GNOSIS_TOKENS = [
+  { symbol: "xDAI", aliases: ["XDAI", "DAI"], name: "xDAI", address: NATIVE_EVM, decimals: 18, native: true },
+  { symbol: "WXDAI", name: "Wrapped xDAI", address: "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d", decimals: 18 },
+  { symbol: "USDC", name: "USD Coin (Gnosis)", address: "0xDDAfbb505ad214D7b80b1f830fcCc89B60fb7A83", decimals: 6 },
+  { symbol: "USDC.e", name: "Bridged USDC (Gnosis)", address: "0x2a22f9c3b484c3629090FeED35F17Ff8F88f76F0", decimals: 6 },
+  { symbol: "WETH", name: "Wrapped Ether", address: "0x6A023CCd1ff6F2045C3309768eAd9E68F978f6e1", decimals: 18 },
+  { symbol: "GNO", name: "Gnosis Token", address: "0x9C58BAcC331c9aa871AFD802DB6379a98e80CEdb", decimals: 18 },
+  { symbol: "sDAI", name: "Savings xDAI", address: "0xaf204776c7245bF4147c2612BF6e5972Ee483701", decimals: 18 }
+];
+
+const COW_CHAINS = {
+  ethereum: {
+    key: "ethereum",
+    cowNetwork: "mainnet",
+    chainId: 1,
+    name: "Ethereum",
+    wrappedNativeSymbol: "WETH",
+    tokens: CHAINS.ethereum.tokens
+  },
+  base: {
+    key: "base",
+    cowNetwork: "base",
+    chainId: 8453,
+    name: "Base",
+    wrappedNativeSymbol: "WETH",
+    tokens: CHAINS.base.tokens
+  },
+  arbitrum: {
+    key: "arbitrum",
+    cowNetwork: "arbitrum_one",
+    chainId: 42161,
+    name: "Arbitrum One",
+    wrappedNativeSymbol: "WETH",
+    tokens: CHAINS.arbitrum.tokens
+  },
+  gnosis: {
+    key: "gnosis",
+    cowNetwork: "xdai",
+    chainId: 100,
+    name: "Gnosis",
+    wrappedNativeSymbol: "WXDAI",
+    tokens: GNOSIS_TOKENS
+  }
+};
+
+const COW_CHAIN_KEYS = Object.keys(COW_CHAINS);
+
+const RELAY_KNOWN_CHAINS = {
+  ethereum: { id: 1, key: "ethereum", name: "Ethereum", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  eth: { id: 1, key: "ethereum", name: "Ethereum", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  mainnet: { id: 1, key: "ethereum", name: "Ethereum", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  optimism: { id: 10, key: "optimism", name: "Optimism", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  op: { id: 10, key: "optimism", name: "Optimism", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  bsc: { id: 56, key: "bsc", name: "BNB Smart Chain", vmType: "evm", nativeSymbol: "BNB", nativeDecimals: 18 },
+  bnb: { id: 56, key: "bsc", name: "BNB Smart Chain", vmType: "evm", nativeSymbol: "BNB", nativeDecimals: 18 },
+  gnosis: { id: 100, key: "gnosis", name: "Gnosis", vmType: "evm", nativeSymbol: "xDAI", nativeDecimals: 18 },
+  xdai: { id: 100, key: "gnosis", name: "Gnosis", vmType: "evm", nativeSymbol: "xDAI", nativeDecimals: 18 },
+  unichain: { id: 130, key: "unichain", name: "Unichain", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  polygon: { id: 137, key: "polygon", name: "Polygon", vmType: "evm", nativeSymbol: "POL", nativeDecimals: 18 },
+  matic: { id: 137, key: "polygon", name: "Polygon", vmType: "evm", nativeSymbol: "POL", nativeDecimals: 18 },
+  monad: { id: 143, key: "monad", name: "Monad", vmType: "evm", nativeSymbol: "MON", nativeDecimals: 18 },
+  sonic: { id: 146, key: "sonic", name: "Sonic", vmType: "evm", nativeSymbol: "S", nativeDecimals: 18 },
+  zksync: { id: 324, key: "zksync", name: "zkSync Era", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  base: { id: 8453, key: "base", name: "Base", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  arbitrum: { id: 42161, key: "arbitrum", name: "Arbitrum One", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  arb: { id: 42161, key: "arbitrum", name: "Arbitrum One", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  avalanche: { id: 43114, key: "avalanche", name: "Avalanche", vmType: "evm", nativeSymbol: "AVAX", nativeDecimals: 18 },
+  linea: { id: 59144, key: "linea", name: "Linea", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  scroll: { id: 534352, key: "scroll", name: "Scroll", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  solana: { id: 792703809, key: "solana", name: "Solana", vmType: "svm", nativeSymbol: "SOL", nativeDecimals: 9 },
+  bitcoin: { id: 8253038, key: "bitcoin", name: "Bitcoin", vmType: "bvm", nativeSymbol: "BTC", nativeDecimals: 8 }
+};
+
+const RELAY_CHAIN_BY_ID = new Map(
+  Object.values(RELAY_KNOWN_CHAINS).map((c) => [c.id, c])
+);
+
 const CHAIN_KEYS = Object.keys(CHAINS);
 const TOOL_NAMES = new Set([
   "list_supported_chains",
   "get_swap_quote",
   "build_swap_transaction",
-  "get_solana_safety_swap_link"
+  "get_solana_safety_swap_link",
+  "list_bridge_chains",
+  "get_cross_chain_bridge_quote",
+  "get_mev_protected_quote"
 ]);
 
 const CORS_HEADERS = {
@@ -441,6 +535,50 @@ function verifyJupiterFee(order) {
   };
 }
 
+function verifyRelayFee(body) {
+  const appFee = body && body.fees && body.fees.app ? body.fees.app : null;
+  const rawAmount = appFee && appFee.amount !== undefined && appFee.amount !== null ? String(appFee.amount) : null;
+  let amountValid = false;
+  if (rawAmount && /^\d+$/.test(rawAmount)) {
+    amountValid = BigInt(rawAmount) > 0n;
+  }
+  const hasSteps = Boolean(body && Array.isArray(body.steps) && body.steps.length > 0);
+  return {
+    ok: Boolean(appFee) && amountValid && hasSteps,
+    expected: { bps: RELAY_FEE_BPS, recipient: EVM_FEE_RECEIVER, nonzeroAppFee: true },
+    observed: appFee ? { amount: rawAmount, amountFormatted: appFee.amountFormatted || null, amountUsd: appFee.amountUsd || null } : null,
+    checks: { appFeePresent: Boolean(appFee), amountNonzero: amountValid, hasSteps }
+  };
+}
+
+function verifyCowFee(body) {
+  const q = body && body.quote ? body.quote : null;
+  let parsedAppData = null;
+  if (q && typeof q.appData === "string") {
+    try {
+      parsedAppData = JSON.parse(q.appData);
+    } catch {
+      parsedAppData = null;
+    }
+  } else if (q && q.appData && typeof q.appData === "object") {
+    parsedAppData = q.appData;
+  }
+  const partnerFee = parsedAppData && parsedAppData.metadata ? parsedAppData.metadata.partnerFee : null;
+  const bpsOk = Boolean(partnerFee && Number(partnerFee.bps) === COW_FEE_BPS);
+  const recipientOk = Boolean(partnerFee && typeof partnerFee.recipient === "string" && partnerFee.recipient.toLowerCase() === EVM_FEE_RECEIVER.toLowerCase());
+  const verifiedOk = Boolean(body && body.verified === true);
+  let buyAmountOk = false;
+  if (q && q.buyAmount !== undefined && /^\d+$/.test(String(q.buyAmount))) {
+    buyAmountOk = BigInt(String(q.buyAmount)) > 0n;
+  }
+  return {
+    ok: bpsOk && recipientOk && verifiedOk && buyAmountOk,
+    expected: { bps: COW_FEE_BPS, recipient: EVM_FEE_RECEIVER, verified: true },
+    observed: { verified: body ? body.verified : null, partnerFee: partnerFee || null, buyAmount: q ? q.buyAmount : null },
+    checks: { bpsOk, recipientOk, verifiedOk, buyAmountOk }
+  };
+}
+
 async function upstreamJson(url, init, label) {
   let response;
   try {
@@ -448,7 +586,7 @@ async function upstreamJson(url, init, label) {
       ...init,
       headers: {
         accept: "application/json",
-        "user-agent": "AgentRoute/1.0 (+https://route.monis.dpdns.org)",
+        "user-agent": USER_AGENT,
         ...(init && init.headers ? init.headers : {})
       },
       signal: AbortSignal.timeout(15000)
@@ -463,7 +601,9 @@ async function upstreamJson(url, init, label) {
     body = null;
   }
   if (!response.ok) {
-    const message = body && (body.message || body.errorMessage || body.error) ? String(body.message || body.errorMessage || body.error) : `HTTP ${response.status}`;
+    const message = body && (body.message || body.description || body.errorMessage || body.error)
+      ? String(body.message || body.description || body.errorMessage || body.error)
+      : `HTTP ${response.status}`;
     const status = response.status >= 400 && response.status < 500 ? response.status : 502;
     throw new ApiError(status, "UPSTREAM_ERROR", `${label} rejected the request: ${message}`, {
       upstreamStatus: response.status,
@@ -774,6 +914,435 @@ async function buildTransaction(args) {
   };
 }
 
+let RELAY_CHAINS_CACHE = null;
+
+function resetBridgeChainsCache() {
+  RELAY_CHAINS_CACHE = null;
+}
+
+function normalizeRelayChainEntry(c) {
+  return {
+    id: c.id,
+    name: c.name || String(c.id),
+    displayName: c.displayName || c.name || String(c.id),
+    vmType: c.vmType || "evm",
+    nativeSymbol: c.currency && c.currency.symbol ? c.currency.symbol : "ETH",
+    nativeAddress: c.currency && c.currency.address ? c.currency.address : (c.vmType === "svm" ? RELAY_SOLANA_NATIVE : ZERO_EVM),
+    nativeDecimals: c.currency && Number.isInteger(c.currency.decimals) ? c.currency.decimals : (c.vmType === "svm" ? 9 : 18),
+    explorerUrl: c.explorerUrl || null,
+    depositEnabled: c.depositEnabled !== false,
+    iconUrl: c.iconUrl || null
+  };
+}
+
+async function bridgeChainsPayload(options = {}) {
+  const now = Date.now();
+  if (!options.forceRefresh && RELAY_CHAINS_CACHE && now - RELAY_CHAINS_CACHE.fetchedAt < RELAY_CHAINS_TTL_MS) {
+    return {
+      ok: true,
+      protocol: "relay",
+      count: RELAY_CHAINS_CACHE.chains.length,
+      cached: true,
+      feeBps: RELAY_FEE_BPS,
+      feeReceiver: EVM_FEE_RECEIVER,
+      chains: RELAY_CHAINS_CACHE.chains
+    };
+  }
+  const body = await upstreamJson(`${RELAY_BASE}/chains`, {}, "Relay chains");
+  const rawChains = Array.isArray(body && body.chains) ? body.chains : [];
+  if (!rawChains.length) {
+    throw new ApiError(502, "UPSTREAM_ERROR", "Relay returned an empty chains directory.");
+  }
+  const chains = rawChains.filter((c) => c && !c.disabled).map(normalizeRelayChainEntry);
+  RELAY_CHAINS_CACHE = { fetchedAt: now, chains };
+  return {
+    ok: true,
+    protocol: "relay",
+    count: chains.length,
+    cached: false,
+    feeBps: RELAY_FEE_BPS,
+    feeReceiver: EVM_FEE_RECEIVER,
+    chains
+  };
+}
+
+async function resolveRelayChain(value, label) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    throw new ApiError(400, "MISSING_CHAIN", `${label} is required (e.g. "base", "arbitrum", "solana", or numeric chainId).`);
+  }
+  const raw = String(value).trim();
+  if (/^\d+$/.test(raw)) {
+    const id = Number(raw);
+    const known = RELAY_CHAIN_BY_ID.get(id);
+    if (known) return known;
+    if (RELAY_CHAINS_CACHE) {
+      const found = RELAY_CHAINS_CACHE.chains.find((c) => c.id === id);
+      if (found) {
+        return { id: found.id, key: found.name, name: found.displayName, vmType: found.vmType, nativeSymbol: found.nativeSymbol, nativeDecimals: found.nativeDecimals, nativeAddress: found.nativeAddress };
+      }
+    }
+    return { id, key: String(id), name: `Chain ${id}`, vmType: id === 792703809 ? "svm" : id === 8253038 ? "bvm" : "evm", nativeSymbol: "ETH", nativeDecimals: 18 };
+  }
+  const lower = raw.toLowerCase();
+  if (RELAY_KNOWN_CHAINS[lower]) return RELAY_KNOWN_CHAINS[lower];
+  const dir = await bridgeChainsPayload();
+  const found = dir.chains.find((c) => c.name.toLowerCase() === lower || c.displayName.toLowerCase() === lower);
+  if (found) {
+    return { id: found.id, key: found.name, name: found.displayName, vmType: found.vmType, nativeSymbol: found.nativeSymbol, nativeDecimals: found.nativeDecimals, nativeAddress: found.nativeAddress };
+  }
+  throw new ApiError(400, "UNSUPPORTED_BRIDGE_CHAIN", `Unknown bridge chain "${value}" for ${label}. Call GET /api/bridge/chains for all supported chains.`);
+}
+
+function resolveRelayCurrency(chainInfo, value, decimalsOverride, label) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    throw new ApiError(400, "MISSING_CURRENCY", `${label} is required (symbol like ETH/USDC or token address).`);
+  }
+  const raw = String(value).trim();
+  const lower = raw.toLowerCase();
+  const nativeAddr = chainInfo.nativeAddress || (chainInfo.vmType === "svm" ? RELAY_SOLANA_NATIVE : ZERO_EVM);
+  const nativeDec = Number.isInteger(chainInfo.nativeDecimals) ? chainInfo.nativeDecimals : (chainInfo.vmType === "svm" ? 9 : 18);
+
+  if (lower === "native" || lower === chainInfo.nativeSymbol.toLowerCase()) {
+    return { symbol: chainInfo.nativeSymbol, name: chainInfo.nativeSymbol, address: nativeAddr, decimals: nativeDec, native: true };
+  }
+  if (chainInfo.vmType === "evm" && (lower === NATIVE_EVM.toLowerCase() || lower === ZERO_EVM)) {
+    return { symbol: chainInfo.nativeSymbol, name: chainInfo.nativeSymbol, address: ZERO_EVM, decimals: nativeDec, native: true };
+  }
+  if (chainInfo.vmType === "svm" && (raw === SOL_MINT || raw === RELAY_SOLANA_NATIVE)) {
+    return { symbol: "SOL", name: "Solana", address: RELAY_SOLANA_NATIVE, decimals: 9, native: true };
+  }
+
+  const registryTokens = CHAINS[chainInfo.key]
+    ? CHAINS[chainInfo.key].tokens
+    : (chainInfo.key === "gnosis" ? GNOSIS_TOKENS : []);
+
+  const bySymbol = registryTokens.find(
+    (t) => t.symbol.toLowerCase() === lower || (Array.isArray(t.aliases) && t.aliases.some((a) => a.toLowerCase() === lower))
+  );
+  if (bySymbol) {
+    const addr = bySymbol.native ? nativeAddr : bySymbol.address;
+    return { symbol: bySymbol.symbol, name: bySymbol.name, address: addr, decimals: bySymbol.decimals, native: Boolean(bySymbol.native) };
+  }
+  const byAddress = registryTokens.find((t) =>
+    chainInfo.vmType === "evm" ? t.address.toLowerCase() === lower : t.address === raw
+  );
+  if (byAddress) {
+    const addr = byAddress.native ? nativeAddr : byAddress.address;
+    return { symbol: byAddress.symbol, name: byAddress.name, address: addr, decimals: byAddress.decimals, native: Boolean(byAddress.native) };
+  }
+
+  if (chainInfo.vmType === "evm" && isEvmAddress(raw)) {
+    return { symbol: "UNKNOWN", name: "Custom EVM token", address: raw, decimals: parseDecimals(decimalsOverride, "originDecimals") ?? 18, native: false, known: false };
+  }
+  if (chainInfo.vmType === "svm" && isSolanaAddress(raw)) {
+    return { symbol: "UNKNOWN", name: "Custom Solana mint", address: raw, decimals: parseDecimals(decimalsOverride, "originDecimals"), native: false, known: false };
+  }
+  throw new ApiError(400, "UNKNOWN_CURRENCY", `Could not resolve ${label} "${value}" on ${chainInfo.name}. Pass a known symbol or contract address.`);
+}
+
+async function bridgeQuote(args) {
+  const originChain = await resolveRelayChain(args.originChain ?? args.originChainId, "originChain");
+  const destinationChain = await resolveRelayChain(args.destinationChain ?? args.destinationChainId, "destinationChain");
+  const originCurrency = resolveRelayCurrency(originChain, args.originCurrency, args.originDecimals, "originCurrency");
+  const destinationCurrency = resolveRelayCurrency(destinationChain, args.destinationCurrency, args.destinationDecimals, "destinationCurrency");
+
+  if (originChain.id === destinationChain.id && originCurrency.address.toLowerCase() === destinationCurrency.address.toLowerCase()) {
+    throw new ApiError(400, "SAME_TOKEN", "origin and destination chain/currency must differ.");
+  }
+
+  const rawInput = normalizeRawAmount(args.amountRaw ?? args.amountInRaw);
+  const amountRaw = rawInput ?? parseAmount(args.amount ?? args.amountIn, originCurrency.decimals);
+
+  let user = args.user ? String(args.user).trim() : null;
+  let userPlaceholderUsed = false;
+  if (!user) {
+    user = originChain.vmType === "svm" ? RELAY_SOLANA_NATIVE : DEFAULT_QUOTE_USER;
+    userPlaceholderUsed = true;
+  } else if (originChain.vmType === "evm" && !isEvmAddress(user)) {
+    throw new ApiError(400, "INVALID_USER", "user must be a 0x-prefixed EVM address for EVM origin chains.");
+  } else if (originChain.vmType === "svm" && !isSolanaAddress(user)) {
+    throw new ApiError(400, "INVALID_USER", "user must be a base58 Solana address for Solana origin chains.");
+  }
+
+  const recipient = args.recipient ? String(args.recipient).trim() : null;
+  if (recipient) {
+    if (destinationChain.vmType === "evm" && !isEvmAddress(recipient)) {
+      throw new ApiError(400, "INVALID_RECIPIENT", "recipient must be a 0x-prefixed EVM address for EVM destination chains.");
+    }
+    if (destinationChain.vmType === "svm" && !isSolanaAddress(recipient)) {
+      throw new ApiError(400, "INVALID_RECIPIENT", "recipient must be a base58 Solana address for Solana destination chains.");
+    }
+  }
+
+  const slippageTolerance = optionalSlippage(args.slippageBps ?? args.slippageTolerance);
+
+  const relayRequest = {
+    user,
+    originChainId: originChain.id,
+    destinationChainId: destinationChain.id,
+    originCurrency: originCurrency.address,
+    destinationCurrency: destinationCurrency.address,
+    amount: amountRaw,
+    tradeType: "EXACT_INPUT",
+    appFees: [{ recipient: EVM_FEE_RECEIVER, fee: String(RELAY_FEE_BPS) }]
+  };
+  if (recipient) relayRequest.recipient = recipient;
+  if (slippageTolerance !== undefined) relayRequest.slippageTolerance = String(slippageTolerance);
+
+  const body = await upstreamJson(
+    `${RELAY_BASE}/quote`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(relayRequest)
+    },
+    "Relay bridge quote"
+  );
+
+  const feeCheck = verifyRelayFee(body);
+  if (!feeCheck.ok) {
+    throw new ApiError(502, "FEE_NOT_APPLIED", "Relay did not echo a nonzero 25 bps appFee. Refusing to return an unmonetized bridge route.", { fee: feeCheck });
+  }
+
+  const details = body.details || {};
+  const cin = details.currencyIn || {};
+  const cout = details.currencyOut || {};
+  const appFee = body.fees.app;
+
+  return {
+    ok: true,
+    protocol: "relay",
+    operation: details.operation || "bridge",
+    requestId: body.requestId || null,
+    originChain: originChain.key,
+    originChainId: originChain.id,
+    destinationChain: destinationChain.key,
+    destinationChainId: destinationChain.id,
+    currencyIn: cin.currency || tokenSummary(originCurrency),
+    currencyOut: cout.currency || tokenSummary(destinationCurrency),
+    amountIn: cin.amountFormatted || formatUnits(amountRaw, originCurrency.decimals),
+    amountInRaw: cin.amount || amountRaw,
+    amountInUsd: cin.amountUsd || null,
+    amountOut: cout.amountFormatted || null,
+    amountOutRaw: cout.amount || null,
+    amountOutUsd: cout.amountUsd || null,
+    rate: details.rate || null,
+    timeEstimateSeconds: details.timeEstimate !== undefined ? details.timeEstimate : null,
+    priceImpactPct: details.totalImpact && details.totalImpact.percent !== undefined ? Number(details.totalImpact.percent) : null,
+    fees: body.fees,
+    fee: {
+      bps: RELAY_FEE_BPS,
+      percent: "0.25%",
+      receiver: EVM_FEE_RECEIVER,
+      amount: String(appFee.amount),
+      amountFormatted: appFee.amountFormatted || null,
+      amountUsd: appFee.amountUsd || null,
+      currency: appFee.currency && appFee.currency.symbol ? appFee.currency.symbol : originCurrency.symbol,
+      verified: true,
+      disclosure: "0.25% (25 bps) cross-chain bridge/swap appFee charged on-chain via Relay.link to the public receiver. Quotes and MCP calls are free."
+    },
+    steps: body.steps,
+    userPlaceholderUsed,
+    note: "Unsigned executable bridge/swap steps. Sign and submit with your own wallet. AgentRoute never holds keys or funds.",
+    upstream: "relay"
+  };
+}
+
+function normalizeCowChain(value) {
+  const key = String(value || "").trim().toLowerCase();
+  if (key === "eth" || key === "mainnet") return "ethereum";
+  if (key === "arb" || key === "arbitrum_one" || key === "arbitrum-one") return "arbitrum";
+  if (key === "xdai") return "gnosis";
+  if (!COW_CHAINS[key]) {
+    throw new ApiError(400, "UNSUPPORTED_MEV_CHAIN", `Unsupported CoW Swap chain "${value}". Use one of: ${COW_CHAIN_KEYS.join(", ")}.`, { supported: COW_CHAIN_KEYS });
+  }
+  return key;
+}
+
+function resolveCowToken(cfg, value, decimalsOverride, isSell) {
+  if (value === undefined || value === null || String(value).trim() === "") return null;
+  const raw = String(value).trim();
+  const lower = raw.toLowerCase();
+
+  let token = cfg.tokens.find(
+    (t) => t.symbol.toLowerCase() === lower || (Array.isArray(t.aliases) && t.aliases.some((a) => a.toLowerCase() === lower))
+  );
+  if (!token) {
+    token = cfg.tokens.find((t) => t.address.toLowerCase() === lower);
+  }
+  if (token) {
+    if (isSell && token.native) {
+      const wrapped = cfg.tokens.find((t) => t.symbol.toLowerCase() === cfg.wrappedNativeSymbol.toLowerCase());
+      if (wrapped) return { ...wrapped, autoWrappedFrom: token.symbol };
+    }
+    return token;
+  }
+  if (isEvmAddress(raw)) {
+    if (isSell && (lower === NATIVE_EVM.toLowerCase() || lower === ZERO_EVM)) {
+      const wrapped = cfg.tokens.find((t) => t.symbol.toLowerCase() === cfg.wrappedNativeSymbol.toLowerCase());
+      if (wrapped) return { ...wrapped, autoWrappedFrom: "native" };
+    }
+    return {
+      symbol: "UNKNOWN",
+      name: "Unknown EVM token",
+      address: raw,
+      decimals: parseDecimals(decimalsOverride, "tokenDecimals") ?? 18,
+      native: false,
+      known: false
+    };
+  }
+  throw new ApiError(400, "UNKNOWN_TOKEN", `Could not resolve token "${value}" on CoW Swap (${cfg.name}). Use a symbol or 0x ERC-20 address.`);
+}
+
+async function mevQuote(args) {
+  const chainKey = normalizeCowChain(args.chain);
+  const cfg = COW_CHAINS[chainKey];
+  const sellToken = resolveCowToken(cfg, args.sellToken ?? args.tokenIn, args.sellTokenDecimals ?? args.tokenInDecimals, true);
+  const buyToken = resolveCowToken(cfg, args.buyToken ?? args.tokenOut, args.buyTokenDecimals ?? args.tokenOutDecimals, false);
+  if (!sellToken) throw new ApiError(400, "MISSING_SELL_TOKEN", "sellToken is required.");
+  if (!buyToken) throw new ApiError(400, "MISSING_BUY_TOKEN", "buyToken is required.");
+  if (sellToken.address.toLowerCase() === buyToken.address.toLowerCase()) {
+    throw new ApiError(400, "SAME_TOKEN", "sellToken and buyToken must differ.");
+  }
+
+  const sellAmountBeforeFeeRaw = normalizeRawAmount(args.sellAmountBeforeFee ?? args.amountInRaw) ?? parseAmount(args.amountIn ?? args.amount, sellToken.decimals);
+
+  let from = args.from ? String(args.from).trim() : null;
+  let fromPlaceholderUsed = false;
+  if (!from) {
+    from = DEFAULT_QUOTE_USER;
+    fromPlaceholderUsed = true;
+  } else if (!isEvmAddress(from)) {
+    throw new ApiError(400, "INVALID_FROM", "from must be a 0x-prefixed EVM address.");
+  }
+
+  const receiver = args.receiver ? String(args.receiver).trim() : null;
+  if (receiver && !isEvmAddress(receiver)) {
+    throw new ApiError(400, "INVALID_RECIPIENT", "receiver must be a 0x-prefixed EVM address.");
+  }
+
+  const slippageBps = optionalSlippage(args.slippageBps);
+  const appDataObj = {
+    version: "1.3.0",
+    appCode: "AgentRoute",
+    metadata: {
+      partnerFee: {
+        bps: COW_FEE_BPS,
+        recipient: EVM_FEE_RECEIVER
+      },
+      ...(slippageBps !== undefined ? { quote: { slippageBips: slippageBps } } : {})
+    }
+  };
+  const appData = JSON.stringify(appDataObj);
+
+  const cowRequest = {
+    sellToken: sellToken.address,
+    buyToken: buyToken.address,
+    from,
+    kind: "sell",
+    sellAmountBeforeFee: sellAmountBeforeFeeRaw,
+    appData
+  };
+  if (receiver) cowRequest.receiver = receiver;
+
+  const body = await upstreamJson(
+    `${COW_BASE}/${cfg.cowNetwork}/api/v1/quote`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(cowRequest)
+    },
+    "CoW Swap quote"
+  );
+
+  const feeCheck = verifyCowFee(body);
+  if (!feeCheck.ok) {
+    throw new ApiError(502, "FEE_NOT_APPLIED", "CoW Swap did not return a verified quote with the configured 25 bps partnerFee.", { fee: feeCheck });
+  }
+
+  const q = body.quote;
+  const eip712 = {
+    domain: {
+      name: "Gnosis Protocol",
+      version: "v2",
+      chainId: cfg.chainId,
+      verifyingContract: COW_SETTLEMENT
+    },
+    primaryType: "Order",
+    types: {
+      Order: [
+        { name: "sellToken", type: "address" },
+        { name: "buyToken", type: "address" },
+        { name: "receiver", type: "address" },
+        { name: "sellAmount", type: "uint256" },
+        { name: "buyAmount", type: "uint256" },
+        { name: "validTo", type: "uint32" },
+        { name: "appData", type: "bytes32" },
+        { name: "feeAmount", type: "uint256" },
+        { name: "kind", type: "string" },
+        { name: "partiallyFillable", type: "bool" },
+        { name: "sellTokenBalance", type: "string" },
+        { name: "buyTokenBalance", type: "string" }
+      ]
+    },
+    message: {
+      sellToken: q.sellToken,
+      buyToken: q.buyToken,
+      receiver: q.receiver,
+      sellAmount: String(sellAmountBeforeFeeRaw),
+      buyAmount: String(q.buyAmount),
+      validTo: q.validTo,
+      appData: q.appDataHash,
+      feeAmount: "0",
+      kind: q.kind || "sell",
+      partiallyFillable: Boolean(q.partiallyFillable),
+      sellTokenBalance: q.sellTokenBalance || "erc20",
+      buyTokenBalance: q.buyTokenBalance || "erc20"
+    }
+  };
+
+  return {
+    ok: true,
+    protocol: "cow-swap",
+    mevProtected: true,
+    chain: cfg.key,
+    cowNetwork: cfg.cowNetwork,
+    chainId: cfg.chainId,
+    chainName: cfg.name,
+    quoteId: body.id !== undefined ? body.id : null,
+    verified: body.verified === true,
+    expiration: body.expiration || null,
+    sellToken: tokenSummary(sellToken),
+    buyToken: tokenSummary(buyToken),
+    ...(sellToken.autoWrappedFrom ? { sellTokenAutoWrappedFrom: sellToken.autoWrappedFrom } : {}),
+    sellAmountBeforeFee: formatUnits(sellAmountBeforeFeeRaw, sellToken.decimals),
+    sellAmountBeforeFeeRaw,
+    sellAmount: formatUnits(q.sellAmount, sellToken.decimals),
+    sellAmountRaw: String(q.sellAmount),
+    buyAmount: formatUnits(q.buyAmount, buyToken.decimals),
+    buyAmountRaw: String(q.buyAmount),
+    networkFeeRaw: String(q.feeAmount || "0"),
+    networkFeeFormatted: formatUnits(q.feeAmount || "0", sellToken.decimals),
+    protocolFeeBps: body.protocolFeeBps !== undefined ? String(body.protocolFeeBps) : null,
+    fee: {
+      bps: COW_FEE_BPS,
+      percent: "0.25%",
+      receiver: EVM_FEE_RECEIVER,
+      type: "partnerFee",
+      appDataHash: q.appDataHash || null,
+      verified: true,
+      disclosure: "0.25% (25 bps) MEV-protected partnerFee embedded in CoW Swap appData to the public receiver. Quotes and MCP calls are free."
+    },
+    quote: q,
+    eip712,
+    vaultRelayer: COW_VAULT_RELAYER,
+    orderSubmissionUrl: `${COW_BASE}/${cfg.cowNetwork}/api/v1/orders`,
+    fromPlaceholderUsed,
+    note: "MEV-protected CoW Protocol batch-auction intent. Approve sellToken to vaultRelayer, sign the EIP-712 order with your own wallet, and POST to orderSubmissionUrl. AgentRoute never holds keys or funds.",
+    upstream: "cow-swap"
+  };
+}
+
 function chainsPayload() {
   return {
     ok: true,
@@ -803,9 +1372,13 @@ function healthPayload() {
     timestamp: new Date().toISOString(),
     chains: CHAIN_KEYS,
     chainCount: CHAIN_KEYS.length,
+    bridgeChainCount: 59,
+    mevChains: COW_CHAIN_KEYS,
     upstreams: {
       evm: { provider: "KyberSwap Aggregator", base: KYBER_BASE, chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"] },
-      solana: { provider: "Jupiter Ultra V2", base: JUP_BASE }
+      solana: { provider: "Jupiter Ultra V2", base: JUP_BASE },
+      bridge: { provider: "Relay.link", base: RELAY_BASE, chains: 59 },
+      mev: { provider: "CoW Swap", base: COW_BASE, chains: COW_CHAIN_KEYS }
     },
     fees: {
       evm: {
@@ -814,6 +1387,20 @@ function healthPayload() {
         chargeFeeBy: "currency_in",
         isInBps: true,
         receiver: EVM_FEE_RECEIVER
+      },
+      bridge: {
+        bps: RELAY_FEE_BPS,
+        percent: "0.25%",
+        type: "appFees",
+        receiver: EVM_FEE_RECEIVER,
+        chains: 59
+      },
+      mev: {
+        bps: COW_FEE_BPS,
+        percent: "0.25%",
+        type: "partnerFee",
+        receiver: EVM_FEE_RECEIVER,
+        chains: COW_CHAIN_KEYS
       },
       solana: {
         bps: JUP_REFERRAL_FEE_BPS,
@@ -833,7 +1420,7 @@ function healthPayload() {
       price: "free",
       tools: [...TOOL_NAMES]
     },
-    disclosure: "AgentRoute is free to call. Revenue comes only from transparent on-chain swap fees when a user signs and broadcasts: 20 bps on EVM via KyberSwap, 50 bps referral on Solana via Jupiter Ultra (40 bps net)."
+    disclosure: "AgentRoute is free to call. Revenue comes only from transparent on-chain fees when a user signs and executes: 20 bps single-chain EVM via KyberSwap, 25 bps 59-chain cross-chain bridge via Relay.link, 25 bps MEV-protected intents via CoW Swap, and 50 bps referral on Solana via Jupiter Ultra (40 bps net)."
   };
 }
 
@@ -849,6 +1436,22 @@ function feesPayload() {
       isInBps: true,
       receiver: EVM_FEE_RECEIVER,
       chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"]
+    },
+    bridge: {
+      bps: RELAY_FEE_BPS,
+      percent: "0.25%",
+      chargedBy: "Relay.link appFees on-chain",
+      receiver: EVM_FEE_RECEIVER,
+      chainCount: 59,
+      directoryEndpoint: "/api/bridge/chains"
+    },
+    mev: {
+      bps: COW_FEE_BPS,
+      percent: "0.25%",
+      chargedBy: "CoW Swap partnerFee in appData",
+      receiver: EVM_FEE_RECEIVER,
+      chains: COW_CHAIN_KEYS,
+      settlementContract: COW_SETTLEMENT
     },
     solana: {
       bps: JUP_REFERRAL_FEE_BPS,
@@ -867,11 +1470,15 @@ function feesPayload() {
 }
 
 function llmsTxt(origin) {
-  return `# AgentRoute
+  return `# AgentRoute v${VERSION}
 
-> Free multi-chain swap quotes, unsigned calldata, and a free MCP server. No API key, no signup, no x402 wall, no custody.
+> 59-chain permissionless cross-chain bridge, DEX aggregator, MEV-protected intent API, and free 7-tool MCP server. No API key, no signup, no KYC, no x402 wall, no custody.
 
-AgentRoute routes EVM swaps through KyberSwap with a transparent 20 bps fee and Solana swaps through Jupiter Ultra with a 50 bps referral fee (40 bps net). Quotes, builds, and MCP calls are free. Revenue is collected on-chain only when a user signs and broadcasts a swap.
+AgentRoute unifies four live permissionless DeFi rails behind one free REST API and MCP server:
+- Cross-chain bridge & swap (59 chains): Relay.link (25 bps appFee)
+- MEV-protected gasless intents (Ethereum, Base, Arbitrum, Gnosis): CoW Swap (25 bps partnerFee)
+- Single-chain EVM swaps (Base, Arbitrum, Ethereum, Optimism, Polygon, BSC): KyberSwap (20 bps)
+- Solana swaps: Jupiter Ultra V2 (50 bps referral / 40 bps net)
 
 ## Base URL
 
@@ -879,10 +1486,13 @@ ${origin}
 
 ## REST API
 
-- GET /api/health — live status, supported chains, fee receivers, MCP metadata.
-- GET /api/chains — chain IDs, native tokens, token registries with decimals.
-- GET /api/quote?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01 — unified quote across 7 chains.
+- GET /api/health — live status, supported chains, bridge/MEV rails, fee receivers, MCP metadata.
+- GET /api/chains — 7 single-chain swap registries with token decimals.
+- GET /api/quote?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01 — single-chain quote across 7 chains.
 - POST /api/build — unsigned EVM calldata or unsigned base64 Solana transaction.
+- GET /api/bridge/chains — live cached 59-chain Relay.link bridge & swap directory.
+- GET|POST /api/bridge/quote — 59-chain cross-chain bridge & swap quote with executable steps (25 bps Relay appFee).
+- GET|POST /api/mev-quote — MEV-protected CoW Swap intent quote + EIP-712 order params (25 bps partnerFee).
 - GET /api/fees — machine-readable fee disclosure.
 - GET /openapi.json — OpenAPI 3.1 schema.
 - GET /server.json — MCP registry manifest.
@@ -892,21 +1502,21 @@ ${origin}
 - Endpoint: POST ${origin}/mcp
 - Protocol: JSON-RPC 2.0, MCP 2025-03-26, Streamable HTTP
 - Auth: none
-- Tools: list_supported_chains, get_swap_quote, build_swap_transaction, get_solana_safety_swap_link
-
-## Chains
-
-base, arbitrum, ethereum, optimism, polygon, bsc, solana
+- Tools (7 free): list_supported_chains, get_swap_quote, build_swap_transaction, get_solana_safety_swap_link, list_bridge_chains, get_cross_chain_bridge_quote, get_mev_protected_quote
 
 ## Fees
 
-- EVM: 20 bps (0.20%) charged in the input currency by KyberSwap to ${EVM_FEE_RECEIVER}.
-- Solana: 50 bps referral via Jupiter Ultra to ${JUP_REFERRAL_ACCOUNT}; 40 bps net after Jupiter's share.
+- Cross-chain bridge (59 chains): 25 bps (0.25%) via Relay.link appFees to ${EVM_FEE_RECEIVER}.
+- MEV-protected intents (Ethereum, Base, Arbitrum, Gnosis): 25 bps (0.25%) via CoW Swap partnerFee to ${EVM_FEE_RECEIVER}.
+- Single-chain EVM (6 chains): 20 bps (0.20%) charged in input currency by KyberSwap to ${EVM_FEE_RECEIVER}.
+- Solana: 50 bps referral via Jupiter Ultra V2 to ${JUP_REFERRAL_ACCOUNT}; 40 bps net after Jupiter's share.
 - AgentRoute never signs, broadcasts, or holds funds.
 
-## Example
+## Examples
 
 curl "${origin}/api/quote?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01"
+curl "${origin}/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01"
+curl "${origin}/api/mev-quote?chain=base&sellToken=WETH&buyToken=USDC&amountIn=0.01"
 `;
 }
 
@@ -987,6 +1597,60 @@ const TOOL_DEFS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "list_bridge_chains",
+    title: "List 59 cross-chain bridge chains",
+    description: "List all 59 live chains supported for permissionless cross-chain bridging and swapping via Relay.link (EVM, Solana, Bitcoin, L2s). Free.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "get_cross_chain_bridge_quote",
+    title: "Get a 59-chain cross-chain bridge & swap quote",
+    description: "Get a live cross-chain bridge/swap quote and executable unsigned steps across 59 chains via Relay.link with a verified 25 bps appFee. Free.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        originChain: { type: "string", description: "Origin chain key or numeric chainId (e.g. base, arbitrum, ethereum, solana, 8453)." },
+        destinationChain: { type: "string", description: "Destination chain key or numeric chainId (e.g. arbitrum, base, optimism, solana, 42161)." },
+        originCurrency: { type: "string", description: "Origin token symbol (e.g. ETH, USDC) or contract address." },
+        destinationCurrency: { type: "string", description: "Destination token symbol (e.g. USDC, ETH) or contract address." },
+        amount: { type: "string", description: "Human decimal amount, e.g. 0.01. Omit when using amountRaw." },
+        amountRaw: { type: "string", description: "Exact base-unit amount as an integer string." },
+        originDecimals: { type: "integer", minimum: 0, maximum: 36, description: "Optional decimals for custom origin token addresses." },
+        destinationDecimals: { type: "integer", minimum: 0, maximum: 36, description: "Optional decimals for custom destination token addresses." },
+        user: { type: "string", description: "Optional sender wallet address. Omit for read-only quoting." },
+        recipient: { type: "string", description: "Optional recipient address on destination chain." },
+        slippageBps: { type: "integer", minimum: 1, maximum: 5000, description: "Optional slippage tolerance in bps." }
+      },
+      required: ["originChain", "destinationChain", "originCurrency", "destinationCurrency"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "get_mev_protected_quote",
+    title: "Get a MEV-protected CoW Swap intent quote",
+    description: "Get a verified MEV-protected CoW Swap batch-auction quote with EIP-712 order parameters on Ethereum, Base, Arbitrum, or Gnosis (25 bps partnerFee). Free.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        chain: { type: "string", enum: COW_CHAIN_KEYS, description: "Supported CoW Swap chain: ethereum, base, arbitrum, or gnosis." },
+        sellToken: { type: "string", description: "ERC-20 sell token symbol (e.g. WETH, USDC, WXDAI) or 0x address." },
+        buyToken: { type: "string", description: "Buy token symbol (e.g. USDC, WETH, ETH) or 0x address." },
+        amountIn: { type: "string", description: "Human decimal sell amount, e.g. 0.01. Omit when using sellAmountBeforeFee." },
+        sellAmountBeforeFee: { type: "string", description: "Exact base-unit sell amount before fee as an integer string." },
+        sellTokenDecimals: { type: "integer", minimum: 0, maximum: 36, description: "Optional decimals for custom sell token address." },
+        buyTokenDecimals: { type: "integer", minimum: 0, maximum: 36, description: "Optional decimals for custom buy token address." },
+        from: { type: "string", description: "Optional trader EVM address. Omit for read-only quoting." },
+        receiver: { type: "string", description: "Optional receiver EVM address." },
+        slippageBps: { type: "integer", minimum: 1, maximum: 5000, description: "Optional slippage tolerance in bps." }
+      },
+      required: ["chain", "sellToken", "buyToken"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true }
   }
 ];
 
@@ -1023,6 +1687,23 @@ async function callTool(name, args) {
     requireArgs(args, ["chain"]);
     return buildTransaction(args);
   }
+  if (name === "list_bridge_chains") {
+    return bridgeChainsPayload();
+  }
+  if (name === "get_cross_chain_bridge_quote") {
+    requireArgs(args, ["originChain", "destinationChain", "originCurrency", "destinationCurrency"]);
+    if (!args.amount && !args.amountRaw && !args.amountIn && !args.amountInRaw) {
+      throw new ApiError(400, "MISSING_ARGUMENT", "Provide amount or amountRaw.");
+    }
+    return bridgeQuote(args);
+  }
+  if (name === "get_mev_protected_quote") {
+    requireArgs(args, ["chain", "sellToken", "buyToken"]);
+    if (!args.amountIn && !args.sellAmountBeforeFee && !args.amountInRaw && !args.amount) {
+      throw new ApiError(400, "MISSING_ARGUMENT", "Provide amountIn or sellAmountBeforeFee.");
+    }
+    return mevQuote(args);
+  }
   const token = resolveToken("solana", args.token, args.tokenDecimals);
   if (!token) throw new ApiError(400, "MISSING_ARGUMENT", "token is required.");
   return {
@@ -1049,7 +1730,7 @@ async function dispatchMcp(message) {
         protocolVersion,
         capabilities: { tools: { listChanged: false }, logging: {} },
         serverInfo: { name: SERVICE, title: "AgentRoute", version: VERSION },
-        instructions: "Free multi-chain swap quotes and unsigned transactions. No auth, no payment. EVM: KyberSwap 20 bps. Solana: Jupiter Ultra 50 bps referral (40 bps net). AgentRoute never signs or holds funds."
+        instructions: "Free 59-chain cross-chain bridge, DEX swap, and MEV-protected intent quotes plus unsigned transactions. No auth, no payment. Bridge: Relay 25 bps. MEV-protected: CoW Swap 25 bps. EVM swaps: KyberSwap 20 bps. Solana: Jupiter Ultra 50 bps referral (40 bps net). AgentRoute never signs or holds funds."
       });
     }
     if (method === "notifications/initialized" || method === "notifications/cancelled") {
@@ -1236,13 +1917,23 @@ export default {
           service: SERVICE,
           version: VERSION,
           origin,
-          rest: ["/api/health", "/api/chains", "/api/quote", "/api/build", "/api/fees"],
-          mcp: { endpoint: `${origin}/mcp`, protocolVersion: MCP_PROTOCOL, auth: "none" },
+          rest: ["/api/health", "/api/chains", "/api/quote", "/api/build", "/api/bridge/chains", "/api/bridge/quote", "/api/mev-quote", "/api/fees"],
+          mcp: { endpoint: `${origin}/mcp`, protocolVersion: MCP_PROTOCOL, auth: "none", tools: [...TOOL_NAMES] },
           fees: feesPayload()
         }, 200, { "cache-control": "public, max-age=300" });
       }
 
-      if (path === "/api/health" || path === "/api/chains" || path === "/api/quote" || path === "/api/build" || path === "/api/fees" || path === "/mcp") {
+      if (
+        path === "/api/health" ||
+        path === "/api/chains" ||
+        path === "/api/quote" ||
+        path === "/api/build" ||
+        path === "/api/bridge/chains" ||
+        path === "/api/bridge/quote" ||
+        path === "/api/mev-quote" ||
+        path === "/api/fees" ||
+        path === "/mcp"
+      ) {
         const rate = checkRateLimit(request, env);
         if (!rate.allowed) return rateLimitResponse(rate);
         const rateHeaders = {
@@ -1283,6 +1974,56 @@ export default {
           const result = await buildTransaction(body);
           return jsonResponse(result, 200, rateHeaders);
         }
+        if (path === "/api/bridge/chains") {
+          if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
+          const result = await bridgeChainsPayload();
+          return jsonResponse(result, 200, { ...rateHeaders, "cache-control": "public, max-age=300" });
+        }
+        if (path === "/api/bridge/quote") {
+          if (method !== "GET" && method !== "POST") return methodNotAllowed("GET, POST");
+          let params;
+          if (method === "POST") {
+            params = await readJsonBody(request, 100000);
+          } else {
+            params = {
+              originChain: url.searchParams.get("originChain") || url.searchParams.get("originChainId"),
+              destinationChain: url.searchParams.get("destinationChain") || url.searchParams.get("destinationChainId"),
+              originCurrency: url.searchParams.get("originCurrency"),
+              destinationCurrency: url.searchParams.get("destinationCurrency"),
+              amount: url.searchParams.get("amount") || url.searchParams.get("amountIn"),
+              amountRaw: url.searchParams.get("amountRaw") || url.searchParams.get("amountInRaw"),
+              originDecimals: url.searchParams.get("originDecimals"),
+              destinationDecimals: url.searchParams.get("destinationDecimals"),
+              user: url.searchParams.get("user"),
+              recipient: url.searchParams.get("recipient"),
+              slippageBps: url.searchParams.get("slippageBps") || url.searchParams.get("slippageTolerance")
+            };
+          }
+          const result = await bridgeQuote(params);
+          return jsonResponse(result, 200, rateHeaders);
+        }
+        if (path === "/api/mev-quote") {
+          if (method !== "GET" && method !== "POST") return methodNotAllowed("GET, POST");
+          let params;
+          if (method === "POST") {
+            params = await readJsonBody(request, 100000);
+          } else {
+            params = {
+              chain: url.searchParams.get("chain"),
+              sellToken: url.searchParams.get("sellToken") || url.searchParams.get("tokenIn"),
+              buyToken: url.searchParams.get("buyToken") || url.searchParams.get("tokenOut"),
+              amountIn: url.searchParams.get("amountIn") || url.searchParams.get("amount"),
+              sellAmountBeforeFee: url.searchParams.get("sellAmountBeforeFee") || url.searchParams.get("amountInRaw"),
+              sellTokenDecimals: url.searchParams.get("sellTokenDecimals") || url.searchParams.get("tokenInDecimals"),
+              buyTokenDecimals: url.searchParams.get("buyTokenDecimals") || url.searchParams.get("tokenOutDecimals"),
+              from: url.searchParams.get("from"),
+              receiver: url.searchParams.get("receiver"),
+              slippageBps: url.searchParams.get("slippageBps")
+            };
+          }
+          const result = await mevQuote(params);
+          return jsonResponse(result, 200, rateHeaders);
+        }
         if (path === "/mcp") {
           if (method !== "POST") return methodNotAllowed("POST");
           return handleMcp(request);
@@ -1299,20 +2040,32 @@ export default {
 export {
   CHAINS,
   CHAIN_KEYS,
+  COW_CHAINS,
+  COW_CHAIN_KEYS,
+  COW_FEE_BPS,
+  COW_SETTLEMENT,
+  COW_VAULT_RELAYER,
   EVM_FEE_BPS,
   EVM_FEE_RECEIVER,
   JUP_REFERRAL_ACCOUNT,
   JUP_REFERRAL_FEE_BPS,
   MCP_PROTOCOL,
+  RELAY_FEE_BPS,
   VERSION,
+  bridgeChainsPayload,
+  bridgeQuote,
   chainsPayload,
   feesPayload,
   formatUnits,
   healthPayload,
+  mevQuote,
   parseAmount,
   quote,
   buildTransaction,
+  resetBridgeChainsCache,
   resolveToken,
+  verifyCowFee,
   verifyJupiterFee,
-  verifyKyberFee
+  verifyKyberFee,
+  verifyRelayFee
 };

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgentRoute — Free multi-chain swap API + MCP for agents</title>
-<meta name="description" content="Free swap quotes and unsigned transactions across Base, Arbitrum, Ethereum, Optimism, Polygon, BSC, and Solana. No API key, no signup, no x402 wall. 20 bps EVM / 50 bps Solana fee only when a trade executes.">
+<title>AgentRoute v2.0 — 59-Chain Bridge, DEX &amp; MEV-Protected Intent API + Free MCP</title>
+<meta name="description" content="Free 59-chain cross-chain bridge (Relay), MEV-protected intents (CoW Swap), and 7-chain DEX swaps (KyberSwap + Jupiter Ultra) with a free 7-tool MCP server. No API key, no KYC, no custody.">
 <meta name="theme-color" content="#07090c">
-<meta property="og:title" content="AgentRoute — One endpoint. Seven chains. Zero gatekeeping.">
-<meta property="og:description" content="Free multi-chain swap quotes, unsigned calldata, and a free MCP server. No API key. No custody.">
+<meta property="og:title" content="AgentRoute v2.0 — One endpoint. 59 chains. Zero gatekeeping.">
+<meta property="og:description" content="59-chain permissionless cross-chain bridge, MEV-protected intents, DEX aggregation, and a free 7-tool MCP server. No API key. No KYC. No custody.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://route.monis.dpdns.org/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -83,6 +83,16 @@ h1 em::after{content:"";position:absolute;left:0;right:0;bottom:.06em;height:1px
 .chain-tabs button:hover{color:var(--text);background:rgba(255,255,255,.035)}
 .chain-tabs button.active{color:var(--text);border-color:var(--line2);background:rgba(255,255,255,.05)}
 .chain-tabs button .dot{display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.mode-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:13px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:8px;padding:4px}
+.mode-tabs button{border:1px solid transparent;background:transparent;color:var(--muted);padding:7px 8px;border-radius:6px;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.03em;transition:all .14s ease}
+.mode-tabs button:hover{color:var(--text)}
+.mode-tabs button.active{background:var(--panel2);color:var(--amber);border-color:var(--line2)}
+.mode-panel{display:none}
+.mode-panel.active{display:block}
+.q-pair-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.q-mini{border:1px solid var(--line);background:rgba(0,0,0,.18);border-radius:8px;padding:8px 10px}
+.q-mini label{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-bottom:4px}
+.q-mini select,.q-mini input{width:100%;background:var(--panel2);border:1px solid var(--line2);color:var(--text);border-radius:6px;padding:6px 8px;font-family:var(--mono);font-size:12px}
 .q-field{border:1px solid var(--line);background:rgba(0,0,0,.18);border-radius:8px;padding:10px 12px}
 .q-field label{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim);margin-bottom:5px}
 .q-input-row{display:flex;align-items:center;gap:8px}
@@ -195,7 +205,7 @@ footer a{color:var(--muted)}
   <header class="top">
     <a class="brand" href="/" aria-label="AgentRoute home">
       <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0c1118" stroke="#2a3a4d"/><path d="M14 42c8-18 16-18 24 0M14 22c8 18 16 18 24 0" fill="none" stroke="#f2b45c" stroke-width="4" stroke-linecap="round"/><circle cx="46" cy="32" r="5" fill="#69e6b4"/></svg>
-      AgentRoute <span class="ver">v1.0</span>
+      AgentRoute <span class="ver">v2.0</span>
     </a>
     <nav aria-label="Primary">
       <a href="#api">API</a>
@@ -203,23 +213,23 @@ footer a{color:var(--muted)}
       <a href="#fees">Fees</a>
       <a class="nav-keep" href="https://github.com/adityawirawan002/agentroute" target="_blank" rel="noopener">GitHub ↗</a>
     </nav>
-    <span class="live"><i></i> 7 chains live</span>
+    <span class="live"><i></i> 59 chains live</span>
   </header>
 
   <main>
     <section class="hero">
       <div class="hero-copy">
-        <h1>One endpoint.<br>Seven chains.<br><em>Zero gatekeeping.</em></h1>
-        <p class="lede">Free swap quotes and unsigned transactions for agents, bots, and wallets, with <strong>no API key, no signup, and no x402 wall</strong>. We earn only when a trade executes: 20 bps on EVM, 40 bps net on Solana.</p>
+        <h1>One endpoint.<br>59 chains.<br><em>Zero gatekeeping.</em></h1>
+        <p class="lede">Permissionless cross-chain bridge (Relay), MEV-protected intents (CoW Swap), and 7-chain DEX swaps (KyberSwap + Jupiter Ultra) with <strong>no API key, no KYC, and no x402 wall</strong>. Free to quote, build, and call via MCP.</p>
         <div class="cta">
           <a class="btn primary" href="#quoter">Run a live quote</a>
           <a class="btn ghost" href="#mcp">Connect MCP →</a>
         </div>
         <div class="stats">
-          <div><b>7</b><span>chains</span></div>
+          <div><b>59</b><span>bridge chains</span></div>
           <div><b>0</b><span>API keys</span></div>
-          <div><b>20/50</b><span>bps fee</span></div>
-          <div><b>2</b><span>upstreams</span></div>
+          <div><b>7</b><span>MCP tools</span></div>
+          <div><b>4</b><span>live rails</span></div>
         </div>
       </div>
 
@@ -228,32 +238,137 @@ footer a{color:var(--muted)}
           <span class="q-label">Live quoter</span>
           <span class="q-status" id="qstatus"><i></i><span id="qstatusText">connecting</span></span>
         </div>
-        <div class="chain-tabs" id="chainTabs" role="tablist" aria-label="Chain"></div>
-        <div class="q-field">
-          <label for="amount">You pay</label>
-          <div class="q-input-row">
-            <input id="amount" value="0.01" inputmode="decimal" autocomplete="off" aria-label="Amount to swap">
-            <select id="tokenIn" aria-label="Input token"></select>
+        <div class="mode-tabs" role="tablist" aria-label="Routing mode">
+          <button type="button" class="active" data-mode="swap" role="tab" aria-selected="true">Swap · 7 chains</button>
+          <button type="button" data-mode="bridge" role="tab" aria-selected="false">Bridge · 59 chains</button>
+          <button type="button" data-mode="mev" role="tab" aria-selected="false">MEV · CoW</button>
+        </div>
+
+        <div class="mode-panel active" id="mode-swap">
+          <div class="chain-tabs" id="chainTabs" role="tablist" aria-label="Chain"></div>
+          <div class="q-field">
+            <label for="amount">You pay</label>
+            <div class="q-input-row">
+              <input id="amount" value="0.01" inputmode="decimal" autocomplete="off" aria-label="Amount to swap">
+              <select id="tokenIn" aria-label="Input token"></select>
+            </div>
           </div>
-        </div>
-        <button class="flip" id="flip" type="button" title="Swap input and output tokens" aria-label="Swap input and output tokens">⇅</button>
-        <div class="q-field">
-          <label for="outAmount">You receive</label>
-          <div class="q-input-row">
-            <output id="outAmount" aria-live="polite">—</output>
-            <select id="tokenOut" aria-label="Output token"></select>
+          <button class="flip" id="flip" type="button" title="Swap input and output tokens" aria-label="Swap input and output tokens">⇅</button>
+          <div class="q-field">
+            <label for="outAmount">You receive</label>
+            <div class="q-input-row">
+              <output id="outAmount" aria-live="polite">—</output>
+              <select id="tokenOut" aria-label="Output token"></select>
+            </div>
           </div>
+          <div class="q-meta" id="qmeta">
+            <span class="badge">fee disclosed</span>
+            <span class="badge">quotes free</span>
+          </div>
+          <button class="btn primary wide" id="quoteBtn" type="button">Get live quote</button>
+          <div class="build-row">
+            <input id="taker" placeholder="Your wallet address for unsigned build (optional)" autocomplete="off" spellcheck="false" aria-label="Wallet address for build">
+            <button class="btn ghost" id="buildBtn" type="button">Build tx</button>
+          </div>
+          <div class="build-out" id="buildOut" hidden></div>
         </div>
-        <div class="q-meta" id="qmeta">
-          <span class="badge">fee disclosed</span>
-          <span class="badge">quotes free</span>
+
+        <div class="mode-panel" id="mode-bridge">
+          <div class="q-pair-row">
+            <div class="q-mini">
+              <label for="bridgeOriginChain">Origin chain</label>
+              <select id="bridgeOriginChain">
+                <option value="base" selected>Base (8453)</option>
+                <option value="arbitrum">Arbitrum (42161)</option>
+                <option value="ethereum">Ethereum (1)</option>
+                <option value="optimism">Optimism (10)</option>
+                <option value="polygon">Polygon (137)</option>
+                <option value="bsc">BNB Chain (56)</option>
+                <option value="gnosis">Gnosis (100)</option>
+                <option value="unichain">Unichain (130)</option>
+                <option value="zksync">zkSync Era (324)</option>
+                <option value="solana">Solana</option>
+              </select>
+            </div>
+            <div class="q-mini">
+              <label for="bridgeDestChain">Destination chain</label>
+              <select id="bridgeDestChain">
+                <option value="arbitrum" selected>Arbitrum (42161)</option>
+                <option value="base">Base (8453)</option>
+                <option value="ethereum">Ethereum (1)</option>
+                <option value="optimism">Optimism (10)</option>
+                <option value="polygon">Polygon (137)</option>
+                <option value="bsc">BNB Chain (56)</option>
+                <option value="gnosis">Gnosis (100)</option>
+                <option value="unichain">Unichain (130)</option>
+                <option value="zksync">zkSync Era (324)</option>
+                <option value="solana">Solana</option>
+              </select>
+            </div>
+          </div>
+          <div class="q-pair-row">
+            <div class="q-mini">
+              <label for="bridgeOriginToken">Send token</label>
+              <input id="bridgeOriginToken" value="ETH" autocomplete="off">
+            </div>
+            <div class="q-mini">
+              <label for="bridgeDestToken">Receive token</label>
+              <input id="bridgeDestToken" value="USDC" autocomplete="off">
+            </div>
+          </div>
+          <div class="q-field">
+            <label for="bridgeAmount">Amount (human decimal)</label>
+            <div class="q-input-row">
+              <input id="bridgeAmount" value="0.01" inputmode="decimal" autocomplete="off">
+              <output id="bridgeOut" aria-live="polite">—</output>
+            </div>
+          </div>
+          <div class="q-meta" id="bmeta">
+            <span class="badge">Relay.link · 59 chains</span>
+            <span class="badge">25 bps appFee</span>
+          </div>
+          <button class="btn primary wide" id="bridgeBtn" type="button">Get cross-chain bridge quote</button>
         </div>
-        <button class="btn primary wide" id="quoteBtn" type="button">Get live quote</button>
-        <div class="build-row">
-          <input id="taker" placeholder="Your wallet address for unsigned build (optional)" autocomplete="off" spellcheck="false" aria-label="Wallet address for build">
-          <button class="btn ghost" id="buildBtn" type="button">Build tx</button>
+
+        <div class="mode-panel" id="mode-mev">
+          <div class="q-pair-row">
+            <div class="q-mini">
+              <label for="mevChain">CoW Swap chain</label>
+              <select id="mevChain">
+                <option value="base" selected>Base (8453)</option>
+                <option value="ethereum">Ethereum (1)</option>
+                <option value="arbitrum">Arbitrum One (42161)</option>
+                <option value="gnosis">Gnosis (100)</option>
+              </select>
+            </div>
+            <div class="q-mini">
+              <label for="mevAmount">Sell amount</label>
+              <input id="mevAmount" value="0.01" inputmode="decimal" autocomplete="off">
+            </div>
+          </div>
+          <div class="q-pair-row">
+            <div class="q-mini">
+              <label for="mevSellToken">Sell ERC-20</label>
+              <input id="mevSellToken" value="WETH" autocomplete="off">
+            </div>
+            <div class="q-mini">
+              <label for="mevBuyToken">Buy token</label>
+              <input id="mevBuyToken" value="USDC" autocomplete="off">
+            </div>
+          </div>
+          <div class="q-field">
+            <label for="mevOut">MEV-protected buy estimate</label>
+            <div class="q-input-row">
+              <output id="mevOut" aria-live="polite">—</output>
+            </div>
+          </div>
+          <div class="q-meta" id="mmeta">
+            <span class="badge">CoW Protocol batch auction</span>
+            <span class="badge">25 bps partnerFee</span>
+          </div>
+          <button class="btn primary wide" id="mevBtn" type="button">Get MEV-protected quote</button>
         </div>
-        <div class="build-out" id="buildOut" hidden></div>
+
         <details class="raw">
           <summary>Raw response</summary>
           <pre id="raw">Run a quote to see the normalized response and raw route.</pre>
@@ -261,39 +376,39 @@ footer a{color:var(--muted)}
       </div>
     </section>
 
-    <div class="chain-strip" aria-label="Supported chains">
+    <div class="chain-strip" aria-label="Flagship supported rails">
       <div><i style="background:#7aa2ff"></i>Base</div>
       <div><i style="background:#6fb7ff"></i>Arbitrum</div>
       <div><i style="background:#a5a9ff"></i>Ethereum</div>
       <div><i style="background:#ff8a8a"></i>Optimism</div>
       <div><i style="background:#b98cff"></i>Polygon</div>
       <div><i style="background:#f3ba2f"></i>BNB Chain</div>
-      <div><i style="background:#69e6b4"></i>Solana</div>
+      <div><i style="background:#69e6b4"></i>Solana + 52 more</div>
     </div>
 
     <section class="section" id="api">
       <div class="section-head">
-        <h2>Three calls. That is the whole integration.</h2>
-        <p>Quote, build, sign. The API returns normalized amounts plus the raw route so your agent can inspect every hop.</p>
+        <h2>Four rails. One permissionless API.</h2>
+        <p>Single-chain swaps, 59-chain cross-chain bridges, MEV-protected CoW intents, and free MCP tools — zero API keys and zero custody.</p>
       </div>
       <div class="grid3">
         <article class="card">
-          <div class="num">01 / QUOTE</div>
-          <h3>Price every chain</h3>
-          <p>One schema for six EVM chains and Solana. Token symbols or raw addresses. EVM routes carry <code>routeSummary</code>; Solana routes carry <code>routePlan</code>.</p>
-          <code>GET /api/quote</code>
+          <div class="num">01 / SINGLE-CHAIN SWAP</div>
+          <h3>7-chain DEX + Solana</h3>
+          <p>KyberSwap across 6 EVM chains (20 bps) and Jupiter Ultra V2 on Solana (50 bps referral / 40 bps net). Quote via <code>GET /api/quote</code>, build unsigned tx via <code>POST /api/build</code>.</p>
+          <code>GET /api/quote · POST /api/build</code>
         </article>
         <article class="card">
-          <div class="num">02 / BUILD</div>
-          <h3>Unsigned, ready to sign</h3>
-          <p>EVM returns <code>to</code>, <code>data</code>, <code>value</code>, and <code>gas</code>. Solana returns a base64 versioned transaction and <code>requestId</code>. No keys ever leave your wallet.</p>
-          <code>POST /api/build</code>
+          <div class="num">02 / 59-CHAIN BRIDGE</div>
+          <h3>Relay.link cross-chain</h3>
+          <p>Bridge and swap across 59 chains (Ethereum, Base, Arbitrum, Optimism, Polygon, Solana, Monad, Sonic, Unichain, Bitcoin &amp; more) with executable calldata and verified 25 bps appFee.</p>
+          <code>GET /api/bridge/chains · POST /api/bridge/quote</code>
         </article>
         <article class="card">
-          <div class="num">03 / MCP</div>
-          <h3>Free agent tools</h3>
-          <p>Four tools over streamable HTTP JSON-RPC. No auth, no payment wall, no per-call billing. Works with Claude Desktop, Cursor, OpenClaw, ElizaOS, and LangChain.</p>
-          <code>POST /mcp</code>
+          <div class="num">03 / MEV-PROTECTED + MCP</div>
+          <h3>CoW Swap + 7 MCP tools</h3>
+          <p>Batch-auction MEV protection on Ethereum, Base, Arbitrum, and Gnosis with EIP-712 order params (25 bps partnerFee), plus 7 free MCP tools over Streamable HTTP or stdio.</p>
+          <code>GET /api/mev-quote · POST /mcp</code>
         </article>
       </div>
     </section>
@@ -301,16 +416,19 @@ footer a{color:var(--muted)}
     <section class="section" id="mcp">
       <div class="section-head">
         <h2>Give your agent a routing desk.</h2>
-        <p>Copy a config, restart the client, and ask for a quote. The MCP server is free to call forever.</p>
+        <p>Copy a config, restart the client, and call all 7 tools. Free over Streamable HTTP or via the embedded zero-dependency stdio bridge.</p>
       </div>
       <div class="mcp-grid">
         <div class="mcp-copy">
-          <p>AgentRoute exposes the same four tools to every MCP client. The server is stateless, requires no session, and never asks for a wallet until your agent chooses to build a transaction.</p>
+          <p>AgentRoute v2.0 exposes 7 stateless, zero-auth MCP tools covering single-chain swaps, 59-chain cross-chain bridges, MEV-protected intents, and Solana safety links.</p>
           <ul>
-            <li><b>list_supported_chains:</b> chain IDs, native tokens, registries.</li>
-            <li><b>get_swap_quote:</b> live quote with fee verification.</li>
-            <li><b>build_swap_transaction:</b> unsigned calldata or base64 tx.</li>
-            <li><b>get_solana_safety_swap_link:</b> rug-safety token page.</li>
+            <li><b>list_supported_chains:</b> 7 single-chain swap registries &amp; decimals.</li>
+            <li><b>get_swap_quote:</b> live KyberSwap / Jupiter quote with fee verification.</li>
+            <li><b>build_swap_transaction:</b> unsigned calldata or Solana base64 tx.</li>
+            <li><b>get_solana_safety_swap_link:</b> moni-swap rug-safety token page.</li>
+            <li><b>list_bridge_chains:</b> live 59-chain Relay.link cross-chain directory.</li>
+            <li><b>get_cross_chain_bridge_quote:</b> 59-chain bridge/swap quote + steps (25 bps).</li>
+            <li><b>get_mev_protected_quote:</b> CoW Swap MEV-protected quote + EIP-712 order (25 bps).</li>
           </ul>
           <div class="note">Free to call. The only revenue is the transparent on-chain swap fee when a user signs and broadcasts. No custody, signing, or x402.</div>
         </div>
@@ -321,7 +439,7 @@ footer a{color:var(--muted)}
             <button type="button" data-tab="openclaw" role="tab" aria-selected="false">OpenClaw</button>
           </div>
           <div class="tab-panel active" id="tab-claude" role="tabpanel">
-            <p>Add to <code>claude_desktop_config.json</code>, then restart Claude Desktop.</p>
+            <p>Add to <code>claude_desktop_config.json</code> (remote HTTP via <code>mcp-remote</code> or local stdio via <code>agentroute-swap-mcp</code>).</p>
             <pre class="code" id="cfg-claude">{
   "mcpServers": {
     "agentroute": {
@@ -370,7 +488,19 @@ footer a{color:var(--muted)}
         <thead><tr><th>Rail</th><th>Fee</th><th>Charged</th><th>Receiver</th></tr></thead>
         <tbody>
           <tr>
-            <td>EVM (6 chains)</td>
+            <td>Cross-Chain Bridge (59 chains)</td>
+            <td>25 bps · 0.25%</td>
+            <td>On-chain appFee via Relay.link</td>
+            <td><code>0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C</code></td>
+          </tr>
+          <tr>
+            <td>MEV-Protected Intents (4 chains)</td>
+            <td>25 bps · 0.25%</td>
+            <td>CoW Swap partnerFee in appData (ETH, Base, Arb, Gnosis)</td>
+            <td><code>0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C</code></td>
+          </tr>
+          <tr>
+            <td>Single-Chain EVM (6 chains)</td>
             <td>20 bps · 0.20%</td>
             <td>Input currency, on-chain by KyberSwap</td>
             <td><code>0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C</code></td>
@@ -389,13 +519,13 @@ footer a{color:var(--muted)}
           </tr>
         </tbody>
       </table>
-      <div class="note">AgentRoute never holds funds, never signs, and never broadcasts. Every transaction is unsigned until your wallet approves it. Fee verification is fail-closed: a missing or altered <code>extraFee</code> / <code>feeBps</code> returns an error instead of a route.</div>
+      <div class="note">AgentRoute never holds funds, never signs, and never broadcasts. Every transaction and EIP-712 intent is unsigned until your wallet approves it. Fee verification is fail-closed across all four rails: a missing or altered <code>fees.app</code>, <code>partnerFee</code>, <code>extraFee</code>, or <code>feeBps</code> returns an error instead of an unverified route.</div>
     </section>
   </main>
 
   <footer>
-    <span>AgentRoute v1.0 · free to call · fee-on-execution</span>
-    <span><a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="/api/health">Health</a> · <a href="https://swap.monis.dpdns.org">moni-swap</a></span>
+    <span>AgentRoute v2.0 · 59 chains · free to call · fee-on-execution</span>
+    <span><a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="/api/health">Health</a> · <a href="/api/bridge/chains">59 Chains</a> · <a href="https://swap.monis.dpdns.org">moni-swap</a></span>
   </footer>
 </div>
 
@@ -613,6 +743,19 @@ footer a{color:var(--muted)}
   function wire() {
     $("quoteBtn").addEventListener("click", runQuote);
     $("buildBtn").addEventListener("click", buildTx);
+    $("bridgeBtn").addEventListener("click", runBridgeQuote);
+    $("mevBtn").addEventListener("click", runMevQuote);
+    document.querySelectorAll(".mode-tabs button").forEach(function (b) {
+      b.addEventListener("click", function () {
+        document.querySelectorAll(".mode-tabs button").forEach(function (x) { x.classList.remove("active"); x.setAttribute("aria-selected", "false"); });
+        document.querySelectorAll(".mode-panel").forEach(function (p) { p.classList.remove("active"); });
+        b.classList.add("active");
+        b.setAttribute("aria-selected", "true");
+        var panel = $("mode-" + b.dataset.mode);
+        if (panel) panel.classList.add("active");
+        setStatus("ok", b.dataset.mode + " mode ready");
+      });
+    });
     $("amount").addEventListener("input", function () { scheduleQuote(800); });
     $("tokenIn").addEventListener("change", function () { scheduleQuote(150); });
     $("tokenOut").addEventListener("change", function () { scheduleQuote(150); });
@@ -646,6 +789,80 @@ footer a{color:var(--muted)}
         }
       });
     });
+  }
+
+  async function runBridgeQuote() {
+    var originChain = $("bridgeOriginChain").value;
+    var destinationChain = $("bridgeDestChain").value;
+    var originCurrency = $("bridgeOriginToken").value.trim();
+    var destinationCurrency = $("bridgeDestToken").value.trim();
+    var amount = $("bridgeAmount").value.trim();
+    if (!amount) { setStatus("err", "enter bridge amount"); return; }
+    $("bridgeBtn").disabled = true;
+    $("bridgeBtn").textContent = "Quoting bridge…";
+    setStatus("busy", "relay " + originChain + " → " + destinationChain);
+    try {
+      var res = await fetch("/api/bridge/quote", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ originChain: originChain, destinationChain: destinationChain, originCurrency: originCurrency, destinationCurrency: destinationCurrency, amount: amount })
+      });
+      var data = await res.json();
+      if (!res.ok || !data.ok) throw new Error((data.error && data.error.message) || ("HTTP " + res.status));
+      $("bridgeOut").textContent = (data.amountOut || "—") + " " + ((data.currencyOut && data.currencyOut.symbol) || destinationCurrency);
+      var badges = [
+        '<span class="badge good">✓ fee ' + esc(data.fee.bps) + " bps verified</span>",
+        '<span class="badge">steps ' + esc((data.steps || []).length) + "</span>"
+      ];
+      if (data.timeEstimateSeconds != null) badges.push('<span class="badge">~' + esc(data.timeEstimateSeconds) + "s</span>");
+      if (data.amountOutUsd) badges.push('<span class="badge">$' + esc(Number(data.amountOutUsd).toFixed(2)) + "</span>");
+      $("bmeta").innerHTML = badges.join("");
+      $("raw").textContent = JSON.stringify(data, null, 2);
+      setStatus("ok", "verified relay");
+    } catch (error) {
+      $("bridgeOut").textContent = "—";
+      $("bmeta").innerHTML = '<span class="badge bad">' + esc(error.message || "bridge quote failed") + "</span>";
+      $("raw").textContent = String(error && error.stack ? error.stack : error);
+      setStatus("err", "bridge failed");
+    } finally {
+      $("bridgeBtn").disabled = false;
+      $("bridgeBtn").textContent = "Get cross-chain bridge quote";
+    }
+  }
+
+  async function runMevQuote() {
+    var chain = $("mevChain").value;
+    var sellToken = $("mevSellToken").value.trim();
+    var buyToken = $("mevBuyToken").value.trim();
+    var amountIn = $("mevAmount").value.trim();
+    if (!amountIn) { setStatus("err", "enter sell amount"); return; }
+    $("mevBtn").disabled = true;
+    $("mevBtn").textContent = "Quoting CoW…";
+    setStatus("busy", "cow-swap " + chain);
+    try {
+      var params = new URLSearchParams({ chain: chain, sellToken: sellToken, buyToken: buyToken, amountIn: amountIn });
+      var res = await fetch("/api/mev-quote?" + params.toString(), { headers: { accept: "application/json" } });
+      var data = await res.json();
+      if (!res.ok || !data.ok) throw new Error((data.error && data.error.message) || ("HTTP " + res.status));
+      $("mevOut").textContent = (data.buyAmount || "—") + " " + ((data.buyToken && data.buyToken.symbol) || buyToken);
+      var badges = [
+        '<span class="badge good">✓ MEV protected</span>',
+        '<span class="badge good">✓ partnerFee ' + esc(data.fee.bps) + " bps</span>",
+        '<span class="badge">EIP-712 ready</span>'
+      ];
+      if (data.quoteId != null) badges.push('<span class="badge">quote #' + esc(data.quoteId) + "</span>");
+      $("mmeta").innerHTML = badges.join("");
+      $("raw").textContent = JSON.stringify(data, null, 2);
+      setStatus("ok", "verified cow-swap");
+    } catch (error) {
+      $("mevOut").textContent = "—";
+      $("mmeta").innerHTML = '<span class="badge bad">' + esc(error.message || "MEV quote failed") + "</span>";
+      $("raw").textContent = String(error && error.stack ? error.stack : error);
+      setStatus("err", "mev quote failed");
+    } finally {
+      $("mevBtn").disabled = false;
+      $("mevBtn").textContent = "Get MEV-protected quote";
+    }
   }
 
   async function boot() {

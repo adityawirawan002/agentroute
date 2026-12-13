@@ -98,6 +98,11 @@ const build = {
     "GET /api/chains",
     "GET /api/quote",
     "POST /api/build",
+    "GET /api/bridge/chains",
+    "GET /api/bridge/quote",
+    "POST /api/bridge/quote",
+    "GET /api/mev-quote",
+    "POST /api/mev-quote",
     "GET /api/fees",
     "POST /mcp",
     "GET /",
@@ -106,6 +111,9 @@ const build = {
     "GET /server.json"
   ],
   chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc", "solana"],
+  bridgeChains: 59,
+  mevChains: ["ethereum", "base", "arbitrum", "gnosis"],
+  mcpTools: 7,
   sourceBytes: {
     worker: Buffer.byteLength(worker),
     page: Buffer.byteLength(page),

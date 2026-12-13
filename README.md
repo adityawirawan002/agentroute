@@ -1,16 +1,29 @@
-# AgentRoute
+# AgentRoute v2.0
 
-**One endpoint. Seven chains. Zero gatekeeping.**
+**One endpoint. 59 chains. Zero gatekeeping.**
 
-AgentRoute is a free multi-chain swap quote API and a free MCP server for AI agents. It returns live quotes, normalized fee disclosures, and **unsigned** transactions for Base, Arbitrum, Ethereum, Optimism, Polygon, BNB Smart Chain, and Solana.
+[![AgentRoute MCP server](https://glama.ai/mcp/servers/adityawirawan002/agentroute/badges/score.svg)](https://glama.ai/mcp/servers/adityawirawan002/agentroute)
 
-- **No API key. No signup. No x402 wall. No custody.**
-- **EVM:** KyberSwap Aggregator with a transparent **20 bps (0.20%)** fee.
-- **Solana:** Jupiter Ultra V2 with a **50 bps referral fee (40 bps net)**.
-- **Quotes, builds, and MCP calls are free forever.** Revenue is collected on-chain only when a user signs and broadcasts a swap.
+AgentRoute is a **59-chain permissionless cross-chain bridge, DEX aggregator, MEV-protected intent API, and free 7-tool MCP server** (both remote Streamable HTTP and zero-dependency local `stdio` CLI/bridge) for AI agents.
+
+- **No API key. No KYC. No signup. No x402 wall. No custody.**
+- **Cross-Chain Bridge & Swap (59 chains):** Relay.link (`Ethereum`, `Base`, `Arbitrum`, `Optimism`, `Polygon`, `BSC`, `zkSync`, `Unichain`, `Monad`, `Sonic`, `Gnosis`, `Solana`, `Bitcoin`, and 46 more) with a transparent **25 bps (0.25%)** `appFee`.
+- **MEV-Protected Intents (4 chains):** CoW Swap batch auctions (`Ethereum`, `Base`, `Arbitrum`, `Gnosis`) with EIP-712 order params and a transparent **25 bps (0.25%)** `partnerFee`.
+- **Single-Chain EVM Swaps (6 chains):** KyberSwap Aggregator with a transparent **20 bps (0.20%)** fee.
+- **Solana Swaps:** Jupiter Ultra V2 with a **50 bps referral fee (40 bps net)**.
+- **Quotes, builds, and MCP calls are free forever.** Revenue is collected on-chain only when a user signs and executes.
 
 Production URL: **https://route.monis.dpdns.org**
 MCP endpoint: **https://route.monis.dpdns.org/mcp**
+Glama directory: **https://glama.ai/mcp/servers/adityawirawan002/agentroute**
+
+---
+
+## Glama MCP Server Listing
+
+[![AgentRoute MCP server](https://glama.ai/mcp/servers/adityawirawan002/agentroute/badges/score.svg)](https://glama.ai/mcp/servers/adityawirawan002/agentroute)
+
+AgentRoute is indexed on Glama at [https://glama.ai/mcp/servers/adityawirawan002/agentroute](https://glama.ai/mcp/servers/adityawirawan002/agentroute).
 
 ---
 
@@ -90,19 +103,45 @@ curl -s https://route.monis.dpdns.org/api/build \
 
 Returns `{ transaction, transactionEncoding: "base64", requestId, feeBps, netFeeBps }`. Sign and broadcast with Phantom, Solflare, Backpack, or your own signer.
 
+### 59-Chain Cross-Chain Bridge & Swap (Relay.link)
+
+List all 59 live bridge chains:
+
+```bash
+curl -s https://route.monis.dpdns.org/api/bridge/chains | jq '{count, sample: .chains[:5]}'
+```
+
+Quote a cross-chain bridge & swap (`Base ETH -> Arbitrum USDC`, 25 bps verified `appFee`):
+
+```bash
+curl -s 'https://route.monis.dpdns.org/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01' | jq '{amountIn, amountOut, timeEstimateSeconds, fee, stepsCount: (.steps | length)}'
+```
+
+Also accepts `POST /api/bridge/quote` with JSON body `{ originChain, destinationChain, originCurrency, destinationCurrency, amount, user }`.
+
+### MEV-Protected Intent Quote (CoW Swap)
+
+Quote a MEV-protected batch-auction swap on `base`, `ethereum`, `arbitrum`, or `gnosis` (`WETH -> USDC`, verified 25 bps `partnerFee` + EIP-712 order params):
+
+```bash
+curl -s 'https://route.monis.dpdns.org/api/mev-quote?chain=base&sellToken=WETH&buyToken=USDC&amountIn=0.01' | jq '{verified, buyAmount, fee, orderSubmissionUrl, eip712Domain: .eip712.domain}'
+```
+
+Also accepts `POST /api/mev-quote` with JSON body `{ chain, sellToken, buyToken, amountIn, from }`.
+
 ---
 
 ## MCP server (free)
 
 `POST https://route.monis.dpdns.org/mcp`
 
-- Transport: Streamable HTTP, JSON-RPC 2.0
+- Transport: Streamable HTTP JSON-RPC 2.0 **or** embedded zero-dep `stdio` bridge (`bin/agentroute-mcp.mjs` / `agentroute-swap-mcp`)
 - Protocol: MCP `2025-03-26`
 - Auth: none
 - Price: free
 - Stateless: no session required
 
-### Tools
+### Tools (7 free)
 
 | Tool | What it does |
 |---|---|
@@ -110,6 +149,36 @@ Returns `{ transaction, transactionEncoding: "base64", requestId, feeBps, netFee
 | `get_swap_quote` | Live quote with fee verification. EVM or Solana. |
 | `build_swap_transaction` | Unsigned EVM calldata or unsigned base64 Solana transaction. |
 | `get_solana_safety_swap_link` | Rug-safety token page on `swap.monis.dpdns.org`. |
+| `list_bridge_chains` | Live cached 59-chain Relay.link cross-chain bridge & swap directory. |
+| `get_cross_chain_bridge_quote` | 59-chain cross-chain bridge/swap quote + executable unsigned steps (25 bps `appFee`). |
+| `get_mev_protected_quote` | Verified CoW Swap MEV-protected quote + EIP-712 order params on ETH/Base/Arbitrum/Gnosis (25 bps `partnerFee`). |
+
+### Installable Zero-Dependency Stdio Bridge (`agentroute-swap-mcp`)
+
+This repository embeds a standalone zero-dependency stdio MCP bridge at `bin/agentroute-mcp.mjs` (exposed as `agentroute-swap-mcp` in `package.json`):
+
+```bash
+# Run directly via npx from GitHub (starts stdio MCP server)
+npx -y github:adityawirawan002/agentroute
+
+# Or run CLI quick commands
+npx -y github:adityawirawan002/agentroute --bridge base arbitrum ETH USDC 0.01
+npx -y github:adityawirawan002/agentroute --mev-quote base WETH USDC 0.01
+npx -y github:adityawirawan002/agentroute --quote base ETH USDC 0.01
+```
+
+Claude Desktop / stdio config using the embedded bridge:
+
+```json
+{
+  "mcpServers": {
+    "agentroute": {
+      "command": "npx",
+      "args": ["-y", "github:adityawirawan002/agentroute"]
+    }
+  }
+}
+```
 
 ### Claude Desktop
 
@@ -198,8 +267,11 @@ curl -s https://route.monis.dpdns.org/mcp \
 | `GET` | `/api/chains` | Chain IDs, native tokens, token registries with decimals. |
 | `GET` | `/api/quote` | Unified quote across all seven chains. |
 | `POST` | `/api/build` | Unsigned EVM calldata or unsigned Solana transaction. |
+| `GET` | `/api/bridge/chains` | Live cached 59-chain Relay.link bridge & swap directory. |
+| `GET` / `POST` | `/api/bridge/quote` | 59-chain cross-chain bridge & swap quote + steps (25 bps Relay `appFee`). |
+| `GET` / `POST` | `/api/mev-quote` | MEV-protected CoW Swap quote + EIP-712 order params (25 bps `partnerFee`). |
 | `GET` | `/api/fees` | Machine-readable fee disclosure. |
-| `POST` | `/mcp` | Free MCP JSON-RPC 2.0 server. |
+| `POST` | `/mcp` | Free 7-tool MCP JSON-RPC 2.0 server. |
 | `GET` | `/openapi.json` | OpenAPI 3.1 schema. |
 | `GET` | `/llms.txt` | LLM-readable endpoint summary. |
 | `GET` | `/server.json` | Official MCP Registry manifest. |
@@ -251,13 +323,15 @@ curl -s https://route.monis.dpdns.org/mcp \
 
 | Rail | Fee | Charged by | Receiver |
 |---|---|---|---|
-| EVM (6 chains) | **20 bps / 0.20%** | KyberSwap, in the input currency, on-chain | `0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C` |
+| Cross-Chain Bridge (59 chains) | **25 bps / 0.25%** | Relay.link `appFees` on-chain | `0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C` |
+| MEV-Protected Intents (4 chains) | **25 bps / 0.25%** | CoW Swap `partnerFee` in `appData` (ETH, Base, Arbitrum, Gnosis) | `0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C` |
+| Single-Chain EVM (6 chains) | **20 bps / 0.20%** | KyberSwap, in the input currency, on-chain | `0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C` |
 | Solana | **50 bps / 0.50%** (40 bps net) | Jupiter Ultra referral; WSOL/USDC fee ATAs | `6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV` |
 | Quotes | 0 | — | — |
 | Builds | 0 | — | — |
 | MCP calls | 0 | — | — |
 
-**Fail-closed verification.** If KyberSwap does not echo the exact `extraFee` block, or Jupiter does not echo `feeBps=50` and the referral account, AgentRoute returns `502 FEE_NOT_APPLIED` / `502 REFERRAL_NOT_APPLIED` instead of an unmonetized route. The fee cannot silently disappear.
+**Fail-closed verification.** Across all four rails — Relay (`fees.app` nonzero), CoW Swap (`verified: true` + `partnerFee`), KyberSwap (`extraFee`), and Jupiter (`feeBps=50` + `referralAccount`) — if the upstream omits or alters the configured fee, AgentRoute returns `502 FEE_NOT_APPLIED` / `502 REFERRAL_NOT_APPLIED` instead of an unmonetized route.
 
 AgentRoute has **no private keys**, **no seed phrases**, and **no custody**. Public receiving addresses only.
 
@@ -364,15 +438,16 @@ The test suite covers:
 ## Architecture
 
 ```
-src/worker.mjs       REST + MCP + chain registry + fee verification
-src/page.html        dark landing page + interactive multi-chain quoter
-openapi.json         OpenAPI 3.1 schema (inlined at build)
-server.json          Official MCP Registry manifest (inlined at build)
-scripts/build.mjs    single-file bundler + validation + build.json
-scripts/dev-server.mjs  local preview server
-test/agentroute.test.mjs  37 mock + live tests
-dist/worker.mjs      generated Cloudflare Worker
-dist/build.json      build metadata
+src/worker.mjs            REST + 7-tool MCP + Relay/CoW/Kyber/Jupiter + fail-closed verification
+src/page.html             dark landing page + interactive Swap / Bridge / MEV quoter
+bin/agentroute-mcp.mjs    embedded zero-dep stdio MCP bridge & CLI (agentroute-swap-mcp)
+openapi.json              OpenAPI 3.1 schema (inlined at build)
+server.json               Official MCP Registry manifest v2.0.0 (inlined at build)
+scripts/build.mjs         single-file bundler + validation + build.json
+scripts/dev-server.mjs    local preview server
+test/agentroute.test.mjs  mock + live verification suite (Relay, CoW, Kyber, Jupiter, MCP, stdio)
+dist/worker.mjs           generated Cloudflare Worker
+dist/build.json           build metadata
 ```
 
 **Runtime flow**
@@ -380,13 +455,13 @@ dist/build.json      build metadata
 ```
 client / agent
    │
-   ├─ GET  /api/quote ──► KyberSwap routes (EVM, 20 bps)  ──► normalized quote
-   │                   └► Jupiter Ultra order (Solana, 50 bps) ──► normalized quote
+   ├─ GET  /api/quote        ──► KyberSwap (6 EVM, 20 bps) / Jupiter Ultra (Solana, 50 bps)
+   ├─ POST /api/build        ──► Unsigned EVM calldata / base64 Solana tx
+   ├─ GET  /api/bridge/chains──► Relay.link 59-chain directory (cached 5m)
+   ├─ POST /api/bridge/quote ──► Relay.link 59-chain bridge/swap + steps (25 bps appFee)
+   ├─ GET  /api/mev-quote    ──► CoW Swap MEV-protected intent + EIP-712 (25 bps partnerFee)
    │
-   ├─ POST /api/build ──► KyberSwap route/build ──► unsigned calldata
-   │                   └► Jupiter Ultra order   ──► unsigned base64 tx
-   │
-   └─ POST /mcp ───────► same four tools, free, no auth
+   └─ POST /mcp (or stdio)   ──► all 7 tools, free, no auth
 ```
 
 **Rate limit:** 120 requests/minute/IP by default (`RATE_LIMIT_PER_MIN`). Quotes are `no-store`; static metadata is cached briefly.
