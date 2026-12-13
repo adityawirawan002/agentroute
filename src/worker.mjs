@@ -448,6 +448,7 @@ async function upstreamJson(url, init, label) {
       ...init,
       headers: {
         accept: "application/json",
+        "user-agent": "AgentRoute/1.0 (+https://route.monis.dpdns.org)",
         ...(init && init.headers ? init.headers : {})
       },
       signal: AbortSignal.timeout(15000)
