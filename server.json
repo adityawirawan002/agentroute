@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.adityawirawan002/agentroute",
-  "description": "Free 59-chain bridge (Relay+deBridge+Across+Mayan), Kyber+ParaSwap & CoW MEV API + MCP.",
-  "version": "2.2.0",
+  "description": "Free 59-chain bridge (Relay+deBridge+Across+Mayan+LI.FI), Kyber+ParaSwap+0x & CoW MEV API + MCP.",
+  "version": "2.3.0",
   "websiteUrl": "https://route.monis.dpdns.org",
   "repository": {
     "url": "https://github.com/adityawirawan002/agentroute",

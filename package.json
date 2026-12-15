@@ -1,8 +1,8 @@
 {
   "name": "agentroute",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
-  "description": "AgentRoute v2.2 — 59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN + Across Protocol + Mayan Swift v2), DEX aggregator (KyberSwap + ParaSwap/Velora v6.2 + Jupiter Ultra), MEV-protected CoW Swap API, and free 8-tool MCP server.",
+  "description": "AgentRoute v2.3 — 10-rail DeFi router: 59-chain cross-chain bridge (Relay.link + deBridge DLN + Across Protocol + Mayan Swift v2 + LI.FI), DEX aggregator (KyberSwap + ParaSwap/Velora v6.2 + 0x Swap API v2 + Jupiter Ultra), MEV-protected CoW Swap API, and free 8-tool MCP server.",
   "license": "MIT",
   "bin": {
     "agentroute-swap-mcp": "./bin/agentroute-mcp.mjs"
@@ -26,8 +26,11 @@
     "debridge",
     "across",
     "mayan",
+    "lifi",
     "paraswap",
     "velora",
+    "0x",
+    "zerox",
     "cow-swap",
     "mev-protection",
     "kyberswap",

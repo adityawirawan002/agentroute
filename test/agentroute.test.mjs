@@ -10,12 +10,16 @@ import worker, {
   EVM_FEE_RECEIVER,
   JUP_REFERRAL_ACCOUNT,
   JUP_REFERRAL_FEE_BPS,
+  LIFI_FEE,
+  LIFI_FEE_BPS,
+  LIFI_INTEGRATOR,
   MAYAN_FEE_BPS,
   MCP_PROTOCOL,
   PARASWAP_FEE_BPS,
   RELAY_FEE_BPS,
   SOL_FEE_RECEIVER,
   VERSION,
+  ZEROX_FEE_BPS,
   formatUnits,
   parseAmount,
   resetBridgeChainsCache,
@@ -23,9 +27,11 @@ import worker, {
   verifyCowFee,
   verifyJupiterFee,
   verifyKyberFee,
+  verifyLifiFee,
   verifyMayanFee,
   verifyParaswapFee,
-  verifyRelayFee
+  verifyRelayFee,
+  verifyZeroXFee
 } from "../dist/worker.mjs";
 import {
   VERSION as BRIDGE_VERSION,
@@ -238,8 +244,9 @@ test("GET /api/health reports seven chains and both fee rails", async (t) => {
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.service, "agentroute");
-  assert.equal(body.version, "2.2.0");
+  assert.equal(body.version, "2.3.0");
   assert.equal(body.chainCount, 7);
+  assert.equal(body.railCount, 10);
   assert.equal(body.bridgeChainCount, 59);
   assert.deepEqual(body.mevChains, COW_CHAIN_KEYS);
   assert.deepEqual(body.chains, ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc", "solana"]);
@@ -530,7 +537,7 @@ test("MCP initialize negotiates 2025-03-26 and advertises tools", async (t) => {
   assert.match(body.result.instructions, /No auth/);
 });
 
-test("MCP tools/list returns all eight advertised v2.2 tools", async (t) => {
+test("MCP tools/list returns all eight advertised v2.3 tools", async (t) => {
   noFetch(t);
   const { response, body } = await callJson("/mcp", {
     method: "POST",
@@ -709,7 +716,7 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const openapi = await callJson("/openapi.json");
   assert.equal(openapi.response.status, 200);
   assert.equal(openapi.body.openapi, "3.1.0");
-  assert.equal(openapi.body.info.version, "2.2.0");
+  assert.equal(openapi.body.info.version, "2.3.0");
   assert.ok(openapi.body.paths["/api/quote"]);
   assert.ok(openapi.body.paths["/api/swap/compare"]);
   assert.ok(openapi.body.paths["/api/build"]);
@@ -721,7 +728,7 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const server = await callJson("/server.json");
   assert.equal(server.response.status, 200);
   assert.equal(server.body.name, "io.github.adityawirawan002/agentroute");
-  assert.equal(server.body.version, "2.2.0");
+  assert.equal(server.body.version, "2.3.0");
   assert.equal(server.body.remotes[0].url, "https://route.monis.dpdns.org/mcp");
 
   const llms = await call("/llms.txt");
@@ -816,7 +823,7 @@ test("GET /api/bridge/chains fetches, filters disabled chains, and caches", asyn
   withFetch(t, async (url, init) => {
     calls += 1;
     assert.equal(url, "https://api.relay.link/chains");
-    assert.match(init.headers["user-agent"], /AgentRoute\/2\.2/);
+    assert.match(init.headers["user-agent"], /AgentRoute\/2\.3/);
     return json(relayChainsMock());
   });
   const first = await callJson("/api/bridge/chains");
@@ -845,7 +852,7 @@ test("GET & POST /api/bridge/quote inject 25 bps appFees and normalize steps", a
   });
   const getRes = await callJson("/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01");
   assert.equal(getRes.response.status, 200);
-  assert.match(seenHeaders["user-agent"], /AgentRoute\/2\.2/);
+  assert.match(seenHeaders["user-agent"], /AgentRoute\/2\.3/);
   assert.equal(seenBody.originChainId, 8453);
   assert.equal(seenBody.destinationChainId, 42161);
   assert.equal(seenBody.originCurrency, "0x0000000000000000000000000000000000000000");
@@ -1011,7 +1018,7 @@ test("Embedded zero-dep stdio bridge (bin/agentroute-mcp.mjs) forwards all 8 MCP
 
   const lines = chunks.join("").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(lines.length, 2);
-  assert.equal(lines[0].result.serverInfo.version, "2.2.0");
+  assert.equal(lines[0].result.serverInfo.version, "2.3.0");
   assert.equal(lines[1].result.tools.length, 8);
 });
 
@@ -1532,4 +1539,459 @@ test("LIVE: /api/bridge/compare on Solana USDC→Base USDC includes Mayan Swift 
   assert.equal(body.providers.mayan.fee.verified, true);
   assert.ok(body.comparison.providersQuoted.includes("mayan"));
   console.log(`LIVE bridge compare (100 Sol USDC->Base USDC): winner=${body.bestProvider} out=${body.bestAmountOut} quoted=${body.comparison.providersQuoted.join(",")} spreadBps=${body.comparison.spreadBps}`);
+});
+
+// ---------------------------------------------------------------------------
+// v2.3.0 New Rails: LI.FI (25 bps integratorFee) & 0x Swap API v2 (25 bps)
+// ---------------------------------------------------------------------------
+
+function lifiMock(overrides = {}) {
+  return {
+    id: "lifi-quote-1",
+    type: "lifi",
+    tool: "stargateV2",
+    integrator: LIFI_INTEGRATOR,
+    fee: Number(LIFI_FEE),
+    action: {
+      fromChainId: 8453,
+      toChainId: 42161,
+      fromAmount: "100000000",
+      fromToken: { address: BASE_USDC, symbol: "USDC", decimals: 6 },
+      toToken: { address: ARB_USDC, symbol: "USDC", decimals: 6 }
+    },
+    estimate: {
+      fromAmount: "100000000",
+      fromAmountUSD: "100.00",
+      toAmount: "99780000",
+      toAmountMin: "99280000",
+      toAmountUSD: "99.78",
+      approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+      executionDuration: 22,
+      feeCosts: [
+        {
+          name: "LIFI Fixed Fee",
+          amount: "250000",
+          amountUSD: "0.25",
+          token: { address: BASE_USDC, symbol: "USDC", decimals: 6 },
+          feeSplit: {
+            integratorFee: "250000",
+            lifiFee: "0",
+            recipients: [
+              { name: "moni", fee: "250000" }
+            ]
+          }
+        }
+      ],
+      gasCosts: []
+    },
+    transactionRequest: {
+      to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+      data: "0xdeadbeef1234567890",
+      value: "0x0",
+      chainId: 8453,
+      gasLimit: "220000",
+      gasPrice: "100000000"
+    },
+    ...overrides
+  };
+}
+
+function zeroxMock(overrides = {}) {
+  return {
+    liquidityAvailable: true,
+    sellToken: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+    buyToken: BASE_USDC,
+    sellAmount: "10000000000000000",
+    buyAmount: "15250000",
+    minBuyAmount: "15173750",
+    allowanceTarget: "0x0000000000001fF3684f28c67538d4D072C22734",
+    gas: "185000",
+    gasPrice: "10000000",
+    totalNetworkFee: "1850000000000",
+    zid: "0x-zid-test-1",
+    fees: {
+      integratorFee: {
+        amount: "38125",
+        token: BASE_USDC,
+        type: "volume"
+      },
+      zeroExFee: null,
+      gasFee: null
+    },
+    transaction: {
+      to: "0x0000000000001fF3684f28c67538d4D072C22734",
+      data: "0xabcdef1234567890",
+      value: "10000000000000000",
+      gas: "185000",
+      gasPrice: "10000000"
+    },
+    ...overrides
+  };
+}
+
+test("v2.3 fee verifiers fail closed on LI.FI and 0x Swap API v2", () => {
+  // LI.FI
+  assert.equal(verifyLifiFee(lifiMock()).ok, true);
+  // Valid without recipients array when integrator & fee match and integratorFee > 0
+  const noRecipients = lifiMock();
+  delete noRecipients.estimate.feeCosts[0].feeSplit.recipients;
+  assert.equal(verifyLifiFee(noRecipients).ok, true);
+  // Reject missing feeCosts
+  assert.equal(verifyLifiFee(lifiMock({ estimate: { toAmount: "99780000", feeCosts: [] } })).ok, false);
+  // Reject zero integratorFee
+  const zeroFee = lifiMock();
+  zeroFee.estimate.feeCosts[0].feeSplit.integratorFee = "0";
+  assert.equal(verifyLifiFee(zeroFee).ok, false);
+  // Reject wrong recipient name
+  const wrongRecipient = lifiMock();
+  wrongRecipient.estimate.feeCosts[0].feeSplit.recipients = [{ name: "attacker", fee: "250000" }];
+  assert.equal(verifyLifiFee(wrongRecipient).ok, false);
+  // Reject zero recipient fee
+  const zeroRecipientFee = lifiMock();
+  zeroRecipientFee.estimate.feeCosts[0].feeSplit.recipients = [{ name: "moni", fee: "0" }];
+  assert.equal(verifyLifiFee(zeroRecipientFee).ok, false);
+  // Reject tampered top-level integrator
+  assert.equal(verifyLifiFee(lifiMock({ integrator: "other" })).ok, false);
+  // Reject zero toAmount
+  const zeroOut = lifiMock();
+  zeroOut.estimate.toAmount = "0";
+  assert.equal(verifyLifiFee(zeroOut).ok, false);
+  // Reject missing/empty transactionRequest.data
+  assert.equal(verifyLifiFee(lifiMock({ transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x" } })).ok, false);
+  assert.equal(verifyLifiFee(lifiMock({ transactionRequest: null })).ok, false);
+
+  // 0x Swap API v2
+  assert.equal(verifyZeroXFee(zeroxMock(), { requireTx: false }).ok, true);
+  assert.equal(verifyZeroXFee(zeroxMock(), { requireTx: true }).ok, true);
+  // Reject liquidityAvailable=false
+  assert.equal(verifyZeroXFee(zeroxMock({ liquidityAvailable: false }), { requireTx: false }).ok, false);
+  // Reject missing or zero integratorFee
+  assert.equal(verifyZeroXFee(zeroxMock({ fees: {} }), { requireTx: false }).ok, false);
+  assert.equal(verifyZeroXFee(zeroxMock({ fees: { integratorFee: { amount: "0", token: BASE_USDC, type: "volume" } } }), { requireTx: false }).ok, false);
+  // Reject zero buyAmount
+  assert.equal(verifyZeroXFee(zeroxMock({ buyAmount: "0" }), { requireTx: false }).ok, false);
+  // Reject missing tx when requireTx=true
+  assert.equal(verifyZeroXFee(zeroxMock({ transaction: null }), { requireTx: true }).ok, false);
+  assert.equal(verifyZeroXFee(zeroxMock({ transaction: { to: "0x0000000000001fF3684f28c67538d4D072C22734", data: "0x" } }), { requireTx: true }).ok, false);
+  // Missing tx is allowed for /price (requireTx=false)
+  assert.equal(verifyZeroXFee(zeroxMock({ transaction: null }), { requireTx: false }).ok, true);
+});
+
+test("LI.FI bridge quote requires LIFI_API_KEY (503), injects integrator=moni & fee=0.0025, and fails closed", async (t) => {
+  // 503 when LIFI_API_KEY is absent
+  noFetch(t);
+  const unconf = await callJson("/api/bridge/quote?provider=lifi&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(unconf.response.status, 503);
+  assert.equal(unconf.body.error.code, "LIFI_NOT_CONFIGURED");
+
+  // Valid quote with LIFI_API_KEY in env
+  let seenUrl = null;
+  let seenHeaders = null;
+  withFetch(t, async (url, init) => {
+    seenUrl = new URL(url);
+    seenHeaders = init.headers || {};
+    return json(lifiMock());
+  });
+  const env = { LIFI_API_KEY: "lifi-unit-test-key" };
+  const { response, body } = await callJson(
+    `/api/bridge/quote?provider=lifi&originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.1&user=${EVM_SENDER}&recipient=${EVM_SENDER}&slippageBps=50`,
+    {},
+    env
+  );
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "lifi");
+  assert.equal(body.tool, "stargateV2");
+  assert.equal(body.fee.bps, LIFI_FEE_BPS);
+  assert.equal(body.fee.integrator, "moni");
+  assert.equal(body.fee.verified, true);
+  assert.equal(body.amountOutRaw, "99780000");
+  assert.equal(body.transactionRequest.to, "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE");
+  assert.equal(seenUrl.origin + seenUrl.pathname, "https://li.quest/v1/quote");
+  assert.equal(seenUrl.searchParams.get("fromChain"), "8453");
+  assert.equal(seenUrl.searchParams.get("toChain"), "42161");
+  assert.equal(seenUrl.searchParams.get("fromToken"), "0x0000000000000000000000000000000000000000");
+  assert.equal(seenUrl.searchParams.get("toToken"), ARB_USDC);
+  assert.equal(seenUrl.searchParams.get("fromAddress"), EVM_SENDER);
+  assert.equal(seenUrl.searchParams.get("toAddress"), EVM_SENDER);
+  assert.equal(seenUrl.searchParams.get("integrator"), "moni");
+  assert.equal(seenUrl.searchParams.get("fee"), "0.0025");
+  assert.equal(seenUrl.searchParams.get("slippage"), "0.005");
+  assert.equal(seenHeaders["x-lifi-api-key"], "lifi-unit-test-key");
+
+  // Reject non-EVM chain on LI.FI
+  const nonEvm = await callJson("/api/bridge/quote?provider=lifi&originChain=solana&destinationChain=base&originCurrency=USDC&destinationCurrency=USDC&amount=100", {}, env);
+  assert.equal(nonEvm.response.status, 400);
+  assert.equal(nonEvm.body.error.code, "LIFI_UNSUPPORTED_CHAIN");
+
+  // Fail-closed when integratorFee is zeroed
+  const badMock = lifiMock();
+  badMock.estimate.feeCosts[0].feeSplit.integratorFee = "0";
+  withFetch(t, async () => json(badMock));
+  const bad = await callJson("/api/bridge/quote?provider=lifi&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100", {}, env);
+  assert.equal(bad.response.status, 502);
+  assert.equal(bad.body.error.code, "FEE_NOT_APPLIED");
+});
+
+test("EVM bridgeCompare runs 4 providers (Relay + deBridge + Across + LI.FI) when LIFI_API_KEY is set", async (t) => {
+  let lifiCalled = false;
+  withFetch(t, async (url, init) => {
+    if (url.startsWith("https://api.relay.link/quote")) {
+      return json({
+        steps: [{ id: "deposit", items: [{ data: { to: "0x0" } }] }],
+        fees: { app: { amount: "250000", amountFormatted: "0.25", amountUsd: "0.25" } },
+        details: { currencyIn: { amount: "100000000", amountFormatted: "100" }, currencyOut: { amount: "99600000", amountFormatted: "99.6" } }
+      });
+    }
+    if (url.startsWith("https://dln.debridge.finance/v1.0/dln/order")) {
+      return json({
+        estimation: {
+          srcChainTokenIn: { symbol: "USDC", decimals: 6, amount: "100000000" },
+          dstChainTokenOut: { symbol: "USDC", decimals: 6, amount: "99650000" },
+          costsDetails: [{ type: "AffiliateFee", payload: { feeBps: "25", feeAmount: "250000" } }]
+        }
+      });
+    }
+    if (url.startsWith("https://app.across.to/api/swap/approval")) {
+      return json(acrossMock({ expectedOutputAmount: "99710000" }));
+    }
+    if (url.startsWith("https://li.quest/v1/quote")) {
+      lifiCalled = true;
+      assert.equal(init.headers["x-lifi-api-key"], "lifi-4way-key");
+      return json(lifiMock()); // toAmount = 99780000 (strictly highest)
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const cmp = await callJson(
+    "/api/bridge/compare?originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100",
+    {},
+    { LIFI_API_KEY: "lifi-4way-key" }
+  );
+  assert.equal(cmp.response.status, 200, JSON.stringify(cmp.body));
+  assert.equal(lifiCalled, true);
+  assert.equal(cmp.body.bestProvider, "lifi");
+  assert.equal(cmp.body.bestAmountOutRaw, "99780000");
+  assert.equal(cmp.body.comparison.quotedCount, 4);
+  assert.deepEqual(cmp.body.comparison.providersQuoted, ["relay", "debridge", "across", "lifi"]);
+  assert.equal(cmp.body.providers.lifi.fee.verified, true);
+});
+
+test("0x Swap API v2 quote (/price), build (/quote), 503 when unconfigured, and fail-closed", async (t) => {
+  // 503 when ZEROX_API_KEY is absent
+  noFetch(t);
+  const unconfQ = await callJson("/api/quote?provider=0x&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01");
+  assert.equal(unconfQ.response.status, 503);
+  assert.equal(unconfQ.body.error.code, "ZEROX_NOT_CONFIGURED");
+
+  const unconfB = await callJson("/api/build", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chain: "base", provider: "0x", tokenIn: "ETH", tokenOut: "USDC", amountIn: "0.01", sender: EVM_SENDER })
+  });
+  assert.equal(unconfB.response.status, 503);
+  assert.equal(unconfB.body.error.code, "ZEROX_NOT_CONFIGURED");
+
+  // Valid quote (/price) and build (/quote) with ZEROX_API_KEY in env
+  const env = { ZEROX_API_KEY: "zerox-unit-test-key" };
+  let lastUrl = null;
+  let lastHeaders = null;
+  withFetch(t, async (url, init) => {
+    lastUrl = new URL(url);
+    lastHeaders = init.headers || {};
+    if (lastUrl.pathname === "/swap/allowance-holder/price") {
+      const mock = zeroxMock();
+      delete mock.transaction;
+      return json(mock);
+    }
+    if (lastUrl.pathname === "/swap/allowance-holder/quote") {
+      return json(zeroxMock());
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const q = await callJson("/api/quote?provider=0x&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01", {}, env);
+  assert.equal(q.response.status, 200, JSON.stringify(q.body));
+  assert.equal(q.body.ok, true);
+  assert.equal(q.body.protocol, "0x");
+  assert.equal(q.body.amountOutRaw, "15250000");
+  assert.equal(q.body.fee.bps, ZEROX_FEE_BPS);
+  assert.equal(q.body.fee.receiver, EVM_FEE_RECEIVER);
+  assert.equal(q.body.fee.verified, true);
+  assert.equal(q.body.allowanceTarget, "0x0000000000001fF3684f28c67538d4D072C22734");
+  assert.equal(lastUrl.origin + lastUrl.pathname, "https://api.0x.org/swap/allowance-holder/price");
+  assert.equal(lastUrl.searchParams.get("chainId"), "8453");
+  assert.equal(lastUrl.searchParams.get("sellToken"), "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE");
+  assert.equal(lastUrl.searchParams.get("buyToken"), BASE_USDC);
+  assert.equal(lastUrl.searchParams.get("sellAmount"), "10000000000000000");
+  assert.equal(lastUrl.searchParams.get("swapFeeRecipient"), EVM_FEE_RECEIVER);
+  assert.equal(lastUrl.searchParams.get("swapFeeBps"), "25");
+  assert.equal(lastUrl.searchParams.get("swapFeeToken"), BASE_USDC);
+  assert.equal(lastHeaders["0x-api-key"], "zerox-unit-test-key");
+  assert.equal(lastHeaders["0x-version"], "v2");
+
+  // Provider alias "zerox"
+  const qAlias = await callJson("/api/quote?provider=zerox&chain=base&tokenIn=USDC&tokenOut=ETH&amountIn=10", {}, env);
+  assert.equal(qAlias.response.status, 200);
+  assert.equal(lastUrl.searchParams.get("swapFeeToken"), BASE_USDC);
+
+  // Build (/quote with taker)
+  const b = await callJson("/api/build", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chain: "base",
+      provider: "0x",
+      tokenIn: "ETH",
+      tokenOut: "USDC",
+      amountIn: "0.01",
+      sender: EVM_SENDER,
+      slippageBps: 50
+    })
+  }, env);
+  assert.equal(b.response.status, 200, JSON.stringify(b.body));
+  assert.equal(b.body.ok, true);
+  assert.equal(b.body.protocol, "0x");
+  assert.equal(b.body.to, "0x0000000000001fF3684f28c67538d4D072C22734");
+  assert.equal(b.body.data, "0xabcdef1234567890");
+  assert.equal(b.body.value, "10000000000000000");
+  assert.equal(b.body.feeDisclosed.bps, 25);
+  assert.equal(b.body.feeDisclosed.verified, true);
+  assert.equal(lastUrl.origin + lastUrl.pathname, "https://api.0x.org/swap/allowance-holder/quote");
+  assert.equal(lastUrl.searchParams.get("taker"), EVM_SENDER);
+  assert.equal(lastUrl.searchParams.get("slippageBps"), "50");
+  assert.equal(lastHeaders["0x-api-key"], "zerox-unit-test-key");
+  assert.equal(lastHeaders["0x-version"], "v2");
+
+  // Fail-closed on missing integratorFee
+  withFetch(t, async () => json(zeroxMock({ fees: { integratorFee: { amount: "0", token: BASE_USDC, type: "volume" } } })));
+  const badFee = await callJson("/api/quote?provider=0x&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01", {}, env);
+  assert.equal(badFee.response.status, 502);
+  assert.equal(badFee.body.error.code, "FEE_NOT_APPLIED");
+
+  // Fail-closed on /build missing transaction
+  withFetch(t, async () => json(zeroxMock({ transaction: null })));
+  const badTx = await callJson("/api/build", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chain: "base", provider: "0x", tokenIn: "ETH", tokenOut: "USDC", amountIn: "0.01", sender: EVM_SENDER })
+  }, env);
+  assert.equal(badTx.response.status, 502);
+  assert.equal(badTx.body.error.code, "FEE_NOT_APPLIED");
+
+  // liquidityAvailable: false -> 502 NO_ROUTE
+  withFetch(t, async () => json(zeroxMock({ liquidityAvailable: false })));
+  const noLiq = await callJson("/api/quote?provider=0x&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01", {}, env);
+  assert.equal(noLiq.response.status, 502);
+  assert.equal(noLiq.body.error.code, "NO_ROUTE");
+});
+
+test("EVM swapCompare runs 3 providers (KyberSwap + ParaSwap + 0x) when ZEROX_API_KEY is set", async (t) => {
+  let zeroxCalled = false;
+  withFetch(t, async (url, init) => {
+    if (url.startsWith("https://aggregator-api.kyberswap.com/")) {
+      return json(kyberQuote({ amountOut: "15000000" }));
+    }
+    if (url.startsWith("https://api.paraswap.io/prices")) {
+      return json(paraswapPriceMock({ destAmount: "15137844", destAmountAfterFee: "15100000" }));
+    }
+    if (url.startsWith("https://api.0x.org/swap/allowance-holder/price")) {
+      zeroxCalled = true;
+      assert.equal(init.headers["0x-api-key"], "zerox-3way-key");
+      assert.equal(init.headers["0x-version"], "v2");
+      return json(zeroxMock({ buyAmount: "15250000" })); // strictly highest
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const cmp = await callJson(
+    "/api/swap/compare?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01",
+    {},
+    { ZEROX_API_KEY: "zerox-3way-key" }
+  );
+  assert.equal(cmp.response.status, 200, JSON.stringify(cmp.body));
+  assert.equal(zeroxCalled, true);
+  assert.equal(cmp.body.bestProvider, "0x");
+  assert.equal(cmp.body.bestAmountOutRaw, "15250000");
+  assert.equal(cmp.body.comparison.quotedCount, 3);
+  assert.equal(cmp.body.comparison.bothQuoted, true);
+  assert.deepEqual(cmp.body.comparison.providersQuoted, ["kyberswap", "paraswap", "0x"]);
+  assert.equal(cmp.body.providers["0x"].fee.verified, true);
+
+  // provider=auto also routes through 3-way swapCompare with env
+  const auto = await callJson(
+    "/api/quote?provider=auto&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01",
+    {},
+    { ZEROX_API_KEY: "zerox-3way-key" }
+  );
+  assert.equal(auto.response.status, 200);
+  assert.equal(auto.body.protocol, "0x");
+  assert.equal(auto.body.comparison.quotedCount, 3);
+});
+
+test("v2.3 /api/health, /api/fees, /llms.txt, and MCP forward env safely without leaking secrets", async (t) => {
+  const env = { LIFI_API_KEY: "secret-lifi-never-leak", ZEROX_API_KEY: "secret-0x-never-leak" };
+
+  // Unconfigured vs configured status on /api/health and /api/fees
+  noFetch(t);
+  const hOff = await callJson("/api/health");
+  assert.equal(hOff.body.version, "2.3.0");
+  assert.equal(hOff.body.railCount, 10);
+  assert.equal(hOff.body.upstreams.lifi.configured, false);
+  assert.equal(hOff.body.upstreams.zerox.configured, false);
+  assert.equal(hOff.body.fees.lifi.configured, false);
+  assert.equal(hOff.body.fees.zerox.configured, false);
+
+  const hOn = await callJson("/api/health", {}, env);
+  assert.equal(hOn.body.upstreams.lifi.configured, true);
+  assert.equal(hOn.body.upstreams.zerox.configured, true);
+  assert.equal(hOn.body.fees.lifi.bps, 25);
+  assert.equal(hOn.body.fees.zerox.bps, 25);
+  assert.doesNotMatch(JSON.stringify(hOn.body), /secret-lifi-never-leak|secret-0x-never-leak/);
+
+  const fOn = await callJson("/api/fees", {}, env);
+  assert.equal(fOn.body.lifi.configured, true);
+  assert.equal(fOn.body.zerox.configured, true);
+  assert.equal(fOn.body.lifi.integrator, "moni");
+  assert.equal(fOn.body.zerox.version, "v2");
+  assert.doesNotMatch(JSON.stringify(fOn.body), /secret-lifi-never-leak|secret-0x-never-leak/);
+
+  const llms = await (await call("/llms.txt")).text();
+  assert.match(llms, /AgentRoute v2\.3\.0/);
+  assert.match(llms, /LI\.FI/);
+  assert.match(llms, /0x Swap API v2/);
+
+  // MCP tools/call threads env to 0x and LI.FI
+  withFetch(t, async (url) => {
+    if (url.startsWith("https://api.0x.org/swap/allowance-holder/price")) return json(zeroxMock());
+    if (url.startsWith("https://li.quest/v1/quote")) return json(lifiMock());
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+  const mcpSwap = await callJson("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 23,
+      method: "tools/call",
+      params: { name: "get_swap_quote", arguments: { chain: "base", tokenIn: "ETH", tokenOut: "USDC", amountIn: "0.01", provider: "0x" } }
+    })
+  }, env);
+  assert.equal(mcpSwap.response.status, 200);
+  assert.equal(mcpSwap.body.result.isError, false);
+  assert.equal(mcpSwap.body.result.structuredContent.protocol, "0x");
+
+  const mcpBridge = await callJson("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 24,
+      method: "tools/call",
+      params: { name: "get_cross_chain_bridge_quote", arguments: { originChain: "base", destinationChain: "arbitrum", originCurrency: "USDC", destinationCurrency: "USDC", amount: "100", provider: "lifi" } }
+    })
+  }, env);
+  assert.equal(mcpBridge.response.status, 200);
+  assert.equal(mcpBridge.body.result.isError, false);
+  assert.equal(mcpBridge.body.result.structuredContent.protocol, "lifi");
 });

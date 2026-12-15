@@ -1,20 +1,22 @@
 /**
- * AgentRoute v2.2.0 — 59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN + Across + Mayan Swift v2),
- * DEX aggregator, MEV-protected intent API, and free 8-tool MCP server.
+ * AgentRoute v2.3.0 — 10-rail DeFi router: 59-chain permissionless cross-chain bridge
+ * (Relay.link + deBridge DLN + Across + Mayan Swift v2 + LI.FI), DEX aggregator
+ * (KyberSwap + ParaSwap/Velora v6.2 + 0x Swap API v2 + Jupiter Ultra), MEV-protected
+ * intent API (CoW Swap), and free 8-tool MCP server.
  *
  * Zero runtime dependencies. Zero custody. Zero signing.
- * - Cross-chain bridge & swap (59 chains): Relay.link (25 bps appFee) + deBridge DLN (25 bps AffiliateFee) + Across Protocol (25 bps appFee) + Mayan Finance Swift v2 (25 bps referrerBps, Solana -> EVM) with parallel best-rate comparison.
+ * - Cross-chain bridge & swap (59 chains): Relay.link (25 bps appFee) + deBridge DLN (25 bps AffiliateFee) + Across Protocol (25 bps appFee) + Mayan Finance Swift v2 (25 bps referrerBps, Solana -> EVM) + LI.FI (25 bps integratorFee) with parallel best-rate comparison.
  * - MEV-protected intents (Ethereum, Base, Arbitrum, Gnosis): CoW Swap with transparent 25 bps partnerFee.
- * - Single-chain EVM swaps (6 chains): KyberSwap (20 bps) + ParaSwap / Velora Augustus v6.2 (25 bps direct wallet fee transfer) with live comparison.
+ * - Single-chain EVM swaps (6 chains): KyberSwap (20 bps) + ParaSwap / Velora Augustus v6.2 (25 bps direct wallet fee transfer) + 0x Swap API v2 (25 bps integratorFee) with live comparison.
  * - Solana swaps: Jupiter Ultra V2 with 50 bps referral fee (40 bps net after Jupiter's share).
  * Quotes, builds, and MCP calls are always free.
  *
  * Generated bundle: dist/worker.mjs (see scripts/build.mjs).
  */
 
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 const SERVICE = "agentroute";
-const USER_AGENT = "AgentRoute/2.2 (+https://route.monis.dpdns.org)";
+const USER_AGENT = "AgentRoute/2.3 (+https://route.monis.dpdns.org)";
 
 const EVM_FEE_BPS = 20;
 const EVM_FEE_RECEIVER = "0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C";
@@ -30,6 +32,11 @@ const PARASWAP_PARTNER = "moni";
 const PARASWAP_VERSION = "6.2";
 const MAYAN_FEE_BPS = 25;
 const MAYAN_SDK_VERSION = "13_0_0";
+const LIFI_FEE_BPS = 25;
+const LIFI_FEE = "0.0025";
+const LIFI_INTEGRATOR = "moni";
+const ZEROX_FEE_BPS = 25;
+const ZEROX_VERSION = "v2";
 const COW_FEE_BPS = 25;
 const JUP_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV";
 const JUP_REFERRAL_FEE_BPS = 50;
@@ -37,11 +44,13 @@ const JUP_NET_FEE_BPS = 40;
 
 const KYBER_BASE = "https://aggregator-api.kyberswap.com";
 const PARASWAP_BASE = "https://api.paraswap.io";
+const ZEROX_BASE = "https://api.0x.org/swap/allowance-holder";
 const JUP_BASE = "https://api.jup.ag/swap/v2";
 const RELAY_BASE = "https://api.relay.link";
 const DEBRIDGE_BASE = "https://dln.debridge.finance/v1.0/dln/order";
 const ACROSS_BASE = "https://app.across.to/api/swap/approval";
 const MAYAN_BASE = "https://price-api.mayan.finance/v3/quote";
+const LIFI_BASE = "https://li.quest/v1/quote";
 const COW_BASE = "https://api.cow.fi";
 const COW_SETTLEMENT = "0x9008D19f58AAbD9eD0D60971565AA8510560ab41";
 const COW_VAULT_RELAYER = "0xC92E8bdf79f0507f65a392b0ab4667716BFE0110";
@@ -307,6 +316,12 @@ const MAYAN_EVM_CHAINS = new Map([
   [43114, "avalanche"]
 ]);
 
+const LIFI_SUPPORTED_CHAIN_IDS = new Set([
+  1, 10, 56, 100, 130, 137, 143, 146, 324, 8453, 42161, 43114, 59144, 534352
+]);
+
+const ZEROX_SUPPORTED_CHAIN_IDS = new Set([1, 10, 56, 137, 8453, 42161]);
+
 const CHAIN_KEYS = Object.keys(CHAINS);
 const TOOL_NAMES = new Set([
   "list_supported_chains",
@@ -342,6 +357,12 @@ class ApiError extends Error {
     this.code = code;
     this.details = details;
   }
+}
+
+function getEnvKey(env, key) {
+  if (!env || typeof env !== "object") return "";
+  const val = env[key];
+  return typeof val === "string" ? val.trim() : "";
 }
 
 function requestId() {
@@ -750,6 +771,118 @@ function verifyMayanFee(quoteOrBody) {
   };
 }
 
+function verifyLifiFee(body) {
+  const est = body && body.estimate && typeof body.estimate === "object" ? body.estimate : null;
+  const rawToAmount = est && est.toAmount !== undefined && est.toAmount !== null ? String(est.toAmount) : null;
+  const toAmountOk = Boolean(rawToAmount && /^\d+$/.test(rawToAmount) && BigInt(rawToAmount) > 0n);
+
+  const tx = body && body.transactionRequest && typeof body.transactionRequest === "object" ? body.transactionRequest : null;
+  const hasTxRequest = Boolean(
+    tx &&
+    isEvmAddress(tx.to) &&
+    typeof tx.data === "string" &&
+    /^0x[0-9a-fA-F]+$/.test(tx.data) &&
+    tx.data.length > 2
+  );
+
+  const feeCosts = est && Array.isArray(est.feeCosts) ? est.feeCosts : [];
+  let matchedCost = null;
+  let integratorFeeRaw = null;
+  let recipientOk = false;
+  let recipientsChecked = false;
+
+  for (const fc of feeCosts) {
+    if (!fc || !fc.feeSplit || typeof fc.feeSplit !== "object") continue;
+    const rawFee = fc.feeSplit.integratorFee !== undefined && fc.feeSplit.integratorFee !== null
+      ? String(fc.feeSplit.integratorFee)
+      : null;
+    if (!rawFee || !/^\d+$/.test(rawFee) || BigInt(rawFee) <= 0n) continue;
+    if (Array.isArray(fc.feeSplit.recipients)) {
+      recipientsChecked = true;
+      const recMatch = fc.feeSplit.recipients.find((r) => {
+        if (!r || String(r.name || "").toLowerCase() !== LIFI_INTEGRATOR.toLowerCase()) return false;
+        if (r.fee === undefined || r.fee === null) return false;
+        const rs = String(r.fee);
+        if (/^\d+$/.test(rs)) return BigInt(rs) > 0n;
+        const rn = Number(r.fee);
+        return Number.isFinite(rn) && rn > 0;
+      });
+      if (!recMatch) continue;
+      recipientOk = true;
+    } else {
+      recipientOk = true;
+    }
+    matchedCost = fc;
+    integratorFeeRaw = rawFee;
+    break;
+  }
+
+  const integratorOk = body && body.integrator !== undefined && body.integrator !== null
+    ? String(body.integrator).toLowerCase() === LIFI_INTEGRATOR.toLowerCase()
+    : true;
+  const feeParamOk = body && body.fee !== undefined && body.fee !== null
+    ? (Number.isFinite(Number(body.fee)) && Math.abs(Number(body.fee) - Number(LIFI_FEE)) < 1e-9)
+    : true;
+
+  const integratorFeeOk = Boolean(matchedCost && integratorFeeRaw);
+  return {
+    ok: integratorFeeOk && recipientOk && integratorOk && feeParamOk && toAmountOk && hasTxRequest,
+    expected: { integrator: LIFI_INTEGRATOR, fee: LIFI_FEE, bps: LIFI_FEE_BPS, nonzeroIntegratorFee: true, txRequestPresent: true },
+    observed: {
+      integrator: body && body.integrator !== undefined ? body.integrator : null,
+      fee: body && body.fee !== undefined ? body.fee : null,
+      integratorFee: integratorFeeRaw,
+      recipientsChecked,
+      toAmount: rawToAmount,
+      txTo: tx ? tx.to || null : null,
+      txDataBytes: hasTxRequest ? (tx.data.length - 2) / 2 : 0
+    },
+    checks: { integratorFeeOk, recipientOk, integratorOk, feeParamOk, toAmountOk, hasTxRequest }
+  };
+}
+
+function verifyZeroXFee(body, { requireTx = false } = {}) {
+  const obj = body && typeof body === "object" && !Array.isArray(body) ? body : null;
+  const liquidityOk = Boolean(obj && obj.liquidityAvailable !== false);
+  const integratorFee = obj && obj.fees && obj.fees.integratorFee && typeof obj.fees.integratorFee === "object"
+    ? obj.fees.integratorFee
+    : null;
+  const rawFeeAmount = integratorFee && integratorFee.amount !== undefined && integratorFee.amount !== null
+    ? String(integratorFee.amount)
+    : null;
+  const integratorFeeNonzero = Boolean(rawFeeAmount && /^\d+$/.test(rawFeeAmount) && BigInt(rawFeeAmount) > 0n);
+  const rawBuyAmount = obj && obj.buyAmount !== undefined && obj.buyAmount !== null ? String(obj.buyAmount) : null;
+  const buyAmountOk = Boolean(rawBuyAmount && /^\d+$/.test(rawBuyAmount) && BigInt(rawBuyAmount) > 0n);
+
+  const tx = obj && obj.transaction && typeof obj.transaction === "object" ? obj.transaction : null;
+  const hasTx = Boolean(
+    tx &&
+    isEvmAddress(tx.to) &&
+    typeof tx.data === "string" &&
+    /^0x[0-9a-fA-F]+$/.test(tx.data) &&
+    tx.data.length > 2
+  );
+  const txOk = requireTx ? hasTx : true;
+  const checks = {
+    liquidityOk,
+    integratorFeePresent: Boolean(integratorFee),
+    integratorFeeNonzero,
+    buyAmountOk,
+    ...(requireTx ? { hasTx } : {})
+  };
+  return {
+    ok: liquidityOk && integratorFeeNonzero && buyAmountOk && txOk,
+    expected: { bps: ZEROX_FEE_BPS, recipient: EVM_FEE_RECEIVER, nonzeroIntegratorFee: true, ...(requireTx ? { transactionPresent: true } : {}) },
+    observed: obj ? {
+      liquidityAvailable: obj.liquidityAvailable ?? null,
+      buyAmount: rawBuyAmount,
+      integratorFee: integratorFee ? { amount: rawFeeAmount, token: integratorFee.token || null, type: integratorFee.type || null } : null,
+      ...(requireTx ? { txTo: tx ? tx.to || null : null, txDataBytes: hasTx ? (tx.data.length - 2) / 2 : 0 } : {})
+    } : null,
+    checks
+  };
+}
+
 async function upstreamJson(url, init, label) {
   let response;
   try {
@@ -815,7 +948,7 @@ function usdImpact(amountInUsd, amountOutUsd) {
   return Number((((b / a) - 1) * 100).toFixed(4));
 }
 
-async function quote(args) {
+async function quote(args, env = {}) {
   const chainKey = normalizeChain(args.chain);
   const cfg = CHAINS[chainKey];
   const provider = String(args.provider || (cfg.type === "evm" ? "kyberswap" : "jupiter")).trim().toLowerCase();
@@ -837,11 +970,14 @@ async function quote(args) {
     if (provider === "paraswap" || provider === "velora") {
       return quoteParaswap(cfg, tokenIn, tokenOut, amountInRaw);
     }
+    if (provider === "0x" || provider === "zerox") {
+      return quoteZeroX(cfg, tokenIn, tokenOut, amountInRaw, args, env);
+    }
     if (provider === "auto" || provider === "best") {
-      const cmp = await swapCompare(args);
+      const cmp = await swapCompare(args, env);
       return { ...cmp.winner, comparison: cmp.comparison, providers: cmp.providers };
     }
-    throw new ApiError(400, "INVALID_PROVIDER", `Unsupported EVM swap provider "${args.provider}". Use kyberswap, paraswap, or auto.`);
+    throw new ApiError(400, "INVALID_PROVIDER", `Unsupported EVM swap provider "${args.provider}". Use kyberswap, paraswap, 0x, or auto.`);
   }
   if (provider !== "jupiter" && provider !== "jupiter-ultra" && provider !== "auto" && provider !== "best") {
     throw new ApiError(400, "INVALID_PROVIDER", `Unsupported Solana swap provider "${args.provider}". Use jupiter.`);
@@ -968,11 +1104,105 @@ async function quoteParaswap(cfg, tokenIn, tokenOut, amountInRaw) {
   };
 }
 
-async function swapCompare(args) {
+function zeroxSwapFeeToken(tokenIn, tokenOut) {
+  return tokenOut.native && !tokenIn.native ? tokenIn.address : tokenOut.address;
+}
+
+function zeroxUrl(endpoint, cfg, tokenIn, tokenOut, amountInRaw, { taker, slippageBps } = {}) {
+  const url = new URL(`${ZEROX_BASE}/${endpoint}`);
+  const sellToken = tokenIn.native ? NATIVE_EVM : tokenIn.address;
+  const buyToken = tokenOut.native ? NATIVE_EVM : tokenOut.address;
+  const feeToken = zeroxSwapFeeToken(tokenIn, tokenOut);
+  url.searchParams.set("chainId", String(cfg.chainId));
+  url.searchParams.set("sellToken", sellToken);
+  url.searchParams.set("buyToken", buyToken);
+  url.searchParams.set("sellAmount", amountInRaw);
+  url.searchParams.set("swapFeeRecipient", EVM_FEE_RECEIVER);
+  url.searchParams.set("swapFeeBps", String(ZEROX_FEE_BPS));
+  url.searchParams.set("swapFeeToken", feeToken);
+  if (taker) url.searchParams.set("taker", taker);
+  if (slippageBps !== undefined) url.searchParams.set("slippageBps", String(slippageBps));
+  return { url, swapFeeToken: feeToken };
+}
+
+async function quoteZeroX(cfg, tokenIn, tokenOut, amountInRaw, args = {}, env = {}) {
+  const apiKey = getEnvKey(env, "ZEROX_API_KEY");
+  if (!apiKey) {
+    throw new ApiError(503, "ZEROX_NOT_CONFIGURED", "0x Swap API v2 is not configured on this Worker (missing ZEROX_API_KEY). Use provider=kyberswap or provider=paraswap.");
+  }
+  if (!ZEROX_SUPPORTED_CHAIN_IDS.has(cfg.chainId)) {
+    throw new ApiError(400, "ZEROX_UNSUPPORTED_CHAIN", `0x Swap API v2 does not support chain "${cfg.key}" (chainId ${cfg.chainId}).`);
+  }
+  const taker = args.taker || args.sender || null;
+  if (taker && !isEvmAddress(taker)) {
+    throw new ApiError(400, "INVALID_SENDER", "taker/sender must be a 0x-prefixed EVM address.");
+  }
+  const slippageBps = optionalSlippage(args.slippageBps);
+  const { url, swapFeeToken } = zeroxUrl("price", cfg, tokenIn, tokenOut, amountInRaw, { taker, slippageBps });
+  const body = await upstreamJson(
+    url.toString(),
+    { headers: { "0x-api-key": apiKey, "0x-version": ZEROX_VERSION } },
+    "0x Swap API v2 price"
+  );
+  if (!body || body.liquidityAvailable === false) {
+    throw new ApiError(502, "NO_ROUTE", "0x Swap API v2 returned no available liquidity for this pair.", { upstream: body });
+  }
+  const fee = verifyZeroXFee(body, { requireTx: false });
+  if (!fee.ok) {
+    throw new ApiError(502, "FEE_NOT_APPLIED", "0x Swap API v2 did not echo a nonzero 25 bps fees.integratorFee. Refusing to return an unmonetized route.", { fee });
+  }
+  const integratorFee = body.fees.integratorFee;
+  const feeTokenAddress = integratorFee.token || swapFeeToken;
+  const feeIsIn = feeTokenAddress.toLowerCase() === tokenIn.address.toLowerCase();
+  const feeDecimals = feeIsIn ? tokenIn.decimals : tokenOut.decimals;
+  const feeSymbol = feeIsIn ? tokenIn.symbol : tokenOut.symbol;
+  return {
+    ok: true,
+    protocol: "0x",
+    version: ZEROX_VERSION,
+    chain: cfg.key,
+    chainId: cfg.chainId,
+    chainName: cfg.name,
+    tokenIn: tokenSummary(tokenIn),
+    tokenOut: tokenSummary(tokenOut),
+    amountIn: formatUnits(body.sellAmount || amountInRaw, tokenIn.decimals),
+    amountInRaw: String(body.sellAmount || amountInRaw),
+    amountOut: formatUnits(body.buyAmount, tokenOut.decimals),
+    amountOutRaw: String(body.buyAmount),
+    minAmountOut: body.minBuyAmount ? formatUnits(body.minBuyAmount, tokenOut.decimals) : null,
+    minAmountOutRaw: body.minBuyAmount ? String(body.minBuyAmount) : null,
+    amountInUsd: null,
+    amountOutUsd: null,
+    gas: body.gas || null,
+    gasPrice: body.gasPrice || null,
+    totalNetworkFee: body.totalNetworkFee || null,
+    allowanceTarget: body.allowanceTarget || (body.issues && body.issues.allowance ? body.issues.allowance.spender : null) || null,
+    issues: body.issues || null,
+    route: body.route || null,
+    fees: body.fees,
+    fee: {
+      bps: ZEROX_FEE_BPS,
+      netBps: ZEROX_FEE_BPS,
+      percent: "0.25%",
+      receiver: EVM_FEE_RECEIVER,
+      token: feeTokenAddress,
+      currency: feeSymbol,
+      amount: String(integratorFee.amount),
+      amountFormatted: formatUnits(integratorFee.amount, feeDecimals),
+      type: integratorFee.type || "volume",
+      verified: true,
+      disclosure: "0.25% (25 bps) integratorFee via 0x Swap API v2 (AllowanceHolder) paid on-chain to the public receiver. Quotes and builds are free."
+    },
+    zid: body.zid || null,
+    upstream: "0x"
+  };
+}
+
+async function swapCompare(args, env = {}) {
   const chainKey = normalizeChain(args.chain);
   const cfg = CHAINS[chainKey];
   if (cfg.type !== "evm") {
-    throw new ApiError(400, "SWAP_COMPARE_EVM_ONLY", "Swap comparison across KyberSwap and ParaSwap is EVM-only. Use /api/quote for Solana.");
+    throw new ApiError(400, "SWAP_COMPARE_EVM_ONLY", "Swap comparison across KyberSwap, ParaSwap, and 0x v2 is EVM-only. Use /api/quote for Solana.");
   }
   const tokenIn = resolveToken(chainKey, args.tokenIn, args.tokenInDecimals);
   const tokenOut = resolveToken(chainKey, args.tokenOut, args.tokenOutDecimals);
@@ -983,36 +1213,59 @@ async function swapCompare(args) {
   }
   const amountInRaw = normalizeRawAmount(args.amountInRaw) ?? parseAmount(args.amountIn, tokenIn.decimals);
 
-  const [kyberRes, paraswapRes] = await Promise.allSettled([
-    quoteEvm(cfg, tokenIn, tokenOut, amountInRaw),
-    quoteParaswap(cfg, tokenIn, tokenOut, amountInRaw)
-  ]);
-  const kyberOk = kyberRes.status === "fulfilled" ? kyberRes.value : null;
-  const paraswapOk = paraswapRes.status === "fulfilled" ? paraswapRes.value : null;
-
-  if (!kyberOk && !paraswapOk) {
-    throw kyberRes.reason instanceof ApiError ? kyberRes.reason : paraswapRes.reason;
+  const includeZeroX = Boolean(getEnvKey(env, "ZEROX_API_KEY")) && ZEROX_SUPPORTED_CHAIN_IDS.has(cfg.chainId);
+  const tasks = [
+    ["kyberswap", quoteEvm(cfg, tokenIn, tokenOut, amountInRaw)],
+    ["paraswap", quoteParaswap(cfg, tokenIn, tokenOut, amountInRaw)]
+  ];
+  if (includeZeroX) {
+    tasks.push(["0x", quoteZeroX(cfg, tokenIn, tokenOut, amountInRaw, args, env)]);
   }
 
-  let winner = kyberOk || paraswapOk;
-  let spreadBps = null;
-  if (kyberOk && paraswapOk) {
-    const kOut = BigInt(kyberOk.amountOutRaw || "0");
-    const pOut = BigInt(paraswapOk.amountOutRaw || "0");
-    winner = pOut > kOut ? paraswapOk : kyberOk;
-    const hi = pOut > kOut ? pOut : kOut;
-    const lo = pOut > kOut ? kOut : pOut;
-    if (lo > 0n) {
-      spreadBps = Number(((hi - lo) * 10000n) / lo);
-    }
-  }
-
+  const settled = await Promise.allSettled(tasks.map(([, p]) => p));
+  const results = {};
+  const succeeded = [];
+  let firstError = null;
   const formatErr = (res) =>
     res.status === "rejected"
       ? { ok: false, code: res.reason instanceof ApiError ? res.reason.code : "UPSTREAM_ERROR", message: String(res.reason && res.reason.message ? res.reason.message : res.reason) }
       : null;
 
-  const providersQuoted = [kyberOk ? "kyberswap" : null, paraswapOk ? "paraswap" : null].filter(Boolean);
+  for (let i = 0; i < tasks.length; i += 1) {
+    const name = tasks[i][0];
+    const res = settled[i];
+    if (res.status === "fulfilled") {
+      results[name] = res.value;
+      succeeded.push(res.value);
+    } else {
+      results[name] = formatErr(res);
+      if (!firstError) firstError = res.reason;
+    }
+  }
+
+  if (!succeeded.length) {
+    throw firstError instanceof ApiError ? firstError : new ApiError(502, "NO_ROUTE", String(firstError && firstError.message ? firstError.message : firstError));
+  }
+
+  let winner = succeeded[0];
+  let minOut = BigInt(winner.amountOutRaw || "0");
+  let maxOut = minOut;
+  for (let i = 1; i < succeeded.length; i += 1) {
+    const cand = succeeded[i];
+    const out = BigInt(cand.amountOutRaw || "0");
+    if (out > maxOut) {
+      maxOut = out;
+      winner = cand;
+    }
+    if (out < minOut) {
+      minOut = out;
+    }
+  }
+  const spreadBps = succeeded.length >= 2 && minOut > 0n
+    ? Number(((maxOut - minOut) * 10000n) / minOut)
+    : null;
+
+  const providersQuoted = succeeded.map((q) => q.protocol);
   return {
     ok: true,
     chain: cfg.key,
@@ -1022,12 +1275,10 @@ async function swapCompare(args) {
     bestAmountOutRaw: winner.amountOutRaw,
     bestAmountOutUsd: winner.amountOutUsd,
     winner,
-    providers: {
-      kyberswap: kyberOk || formatErr(kyberRes),
-      paraswap: paraswapOk || formatErr(paraswapRes)
-    },
+    providers: results,
     comparison: {
-      bothQuoted: Boolean(kyberOk && paraswapOk),
+      bothQuoted: succeeded.length >= 2,
+      quotedCount: succeeded.length,
       providersQuoted,
       bestProvider: winner.protocol,
       spreadBps
@@ -1178,7 +1429,80 @@ async function buildParaswap(cfg, args) {
   };
 }
 
-async function buildTransaction(args) {
+async function buildZeroX(cfg, args, env = {}) {
+  const apiKey = getEnvKey(env, "ZEROX_API_KEY");
+  if (!apiKey) {
+    throw new ApiError(503, "ZEROX_NOT_CONFIGURED", "0x Swap API v2 is not configured on this Worker (missing ZEROX_API_KEY). Use provider=kyberswap or provider=paraswap.");
+  }
+  if (!ZEROX_SUPPORTED_CHAIN_IDS.has(cfg.chainId)) {
+    throw new ApiError(400, "ZEROX_UNSUPPORTED_CHAIN", `0x Swap API v2 does not support chain "${cfg.key}" (chainId ${cfg.chainId}).`);
+  }
+  const sender = args.sender || args.taker;
+  if (!isEvmAddress(sender)) {
+    throw new ApiError(400, "INVALID_SENDER", "sender (or taker) must be a 0x-prefixed EVM address for 0x builds.");
+  }
+  const tokenIn = resolveToken(cfg.key, args.tokenIn ?? args.sellToken, args.tokenInDecimals);
+  const tokenOut = resolveToken(cfg.key, args.tokenOut ?? args.buyToken, args.tokenOutDecimals);
+  if (!tokenIn) throw new ApiError(400, "MISSING_TOKEN_IN", "tokenIn is required for 0x builds.");
+  if (!tokenOut) throw new ApiError(400, "MISSING_TOKEN_OUT", "tokenOut is required for 0x builds.");
+  if (tokenIn.address.toLowerCase() === tokenOut.address.toLowerCase()) {
+    throw new ApiError(400, "SAME_TOKEN", "tokenIn and tokenOut must differ.");
+  }
+  const amountInRaw = normalizeRawAmount(args.amountInRaw ?? args.sellAmount) ?? parseAmount(args.amountIn, tokenIn.decimals);
+  const slippageBps = optionalSlippage(args.slippageBps ?? args.slippage);
+  const { url, swapFeeToken } = zeroxUrl("quote", cfg, tokenIn, tokenOut, amountInRaw, { taker: sender, slippageBps });
+  const body = await upstreamJson(
+    url.toString(),
+    { headers: { "0x-api-key": apiKey, "0x-version": ZEROX_VERSION } },
+    "0x Swap API v2 quote"
+  );
+  if (!body || body.liquidityAvailable === false) {
+    throw new ApiError(502, "NO_ROUTE", "0x Swap API v2 returned no available liquidity for this pair.", { upstream: body });
+  }
+  const fee = verifyZeroXFee(body, { requireTx: true });
+  if (!fee.ok) {
+    throw new ApiError(502, "FEE_NOT_APPLIED", "0x Swap API v2 did not return a verified nonzero 25 bps integratorFee with executable transaction calldata.", { fee });
+  }
+  const tx = body.transaction;
+  const integratorFee = body.fees.integratorFee;
+  const feeTokenAddress = integratorFee.token || swapFeeToken;
+  const feeIsIn = feeTokenAddress.toLowerCase() === tokenIn.address.toLowerCase();
+  const feeDecimals = feeIsIn ? tokenIn.decimals : tokenOut.decimals;
+  return {
+    ok: true,
+    protocol: "0x",
+    version: ZEROX_VERSION,
+    chain: cfg.key,
+    chainId: cfg.chainId,
+    to: tx.to,
+    data: tx.data,
+    value: String(tx.value || "0"),
+    gas: tx.gas || body.gas || null,
+    gasPrice: tx.gasPrice || body.gasPrice || null,
+    allowanceTarget: body.allowanceTarget || (body.issues && body.issues.allowance ? body.issues.allowance.spender : null) || null,
+    amountIn: String(body.sellAmount || amountInRaw),
+    amountOut: String(body.buyAmount),
+    amountOutFormatted: formatUnits(body.buyAmount, tokenOut.decimals),
+    minAmountOut: body.minBuyAmount ? String(body.minBuyAmount) : null,
+    minAmountOutFormatted: body.minBuyAmount ? formatUnits(body.minBuyAmount, tokenOut.decimals) : null,
+    transaction: tx,
+    issues: body.issues || null,
+    fees: body.fees,
+    feeDisclosed: {
+      bps: ZEROX_FEE_BPS,
+      receiver: EVM_FEE_RECEIVER,
+      token: feeTokenAddress,
+      amount: String(integratorFee.amount),
+      amountFormatted: formatUnits(integratorFee.amount, feeDecimals),
+      type: integratorFee.type || "volume",
+      verified: true
+    },
+    zid: body.zid || null,
+    note: "Unsigned 0x Swap API v2 (AllowanceHolder) transaction with on-chain 25 bps integrator fee. Approve allowanceTarget for ERC-20 inputs if needed, then sign and broadcast with your own wallet. AgentRoute never holds keys or funds."
+  };
+}
+
+async function buildTransaction(args, env = {}) {
   const chainKey = normalizeChain(args.chain);
   const cfg = CHAINS[chainKey];
   if (cfg.type === "evm") {
@@ -1186,8 +1510,11 @@ async function buildTransaction(args) {
     if (provider === "paraswap" || provider === "velora") {
       return buildParaswap(cfg, args);
     }
+    if (provider === "0x" || provider === "zerox") {
+      return buildZeroX(cfg, args, env);
+    }
     if (provider !== "kyberswap") {
-      throw new ApiError(400, "INVALID_PROVIDER", `Unsupported EVM build provider "${args.provider}". Use kyberswap or paraswap.`);
+      throw new ApiError(400, "INVALID_PROVIDER", `Unsupported EVM build provider "${args.provider}". Use kyberswap, paraswap, or 0x.`);
     }
     if (!args.routeSummary || typeof args.routeSummary !== "object" || Array.isArray(args.routeSummary)) {
       throw new ApiError(400, "MISSING_ROUTE_SUMMARY", "routeSummary is required for EVM builds. Pass the routeSummary returned by /api/quote.");
@@ -1435,7 +1762,7 @@ function resolveRelayCurrency(chainInfo, value, decimalsOverride, label) {
   throw new ApiError(400, "UNKNOWN_CURRENCY", `Could not resolve ${label} "${value}" on ${chainInfo.name}. Pass a known symbol or contract address.`);
 }
 
-async function bridgeQuote(args) {
+async function bridgeQuote(args, env = {}) {
   const provider = String(args.provider || "relay").trim().toLowerCase();
   if (provider === "debridge" || provider === "dln") {
     return debridgeQuote(args);
@@ -1446,12 +1773,15 @@ async function bridgeQuote(args) {
   if (provider === "mayan" || provider === "mayan-swift") {
     return mayanQuote(args);
   }
+  if (provider === "lifi" || provider === "li.fi") {
+    return lifiQuote(args, env);
+  }
   if (provider === "auto" || provider === "best") {
-    const cmp = await bridgeCompare(args);
+    const cmp = await bridgeCompare(args, env);
     return { ...cmp.winner, comparison: cmp.comparison, providers: cmp.providers };
   }
   if (provider !== "relay") {
-    throw new ApiError(400, "INVALID_PROVIDER", `Unsupported bridge provider "${args.provider}". Use relay, debridge, across, mayan, or auto.`);
+    throw new ApiError(400, "INVALID_PROVIDER", `Unsupported bridge provider "${args.provider}". Use relay, debridge, across, mayan, lifi, or auto.`);
   }
   return relayBridgeQuote(args);
 }
@@ -1885,7 +2215,129 @@ async function mayanQuote(args) {
   };
 }
 
-async function bridgeCompare(args) {
+async function lifiQuote(args, env = {}) {
+  const apiKey = getEnvKey(env, "LIFI_API_KEY");
+  if (!apiKey) {
+    throw new ApiError(503, "LIFI_NOT_CONFIGURED", "LI.FI is not configured on this Worker (missing LIFI_API_KEY). Use provider=relay, debridge, across, or auto.");
+  }
+
+  const originChain = await resolveRelayChain(args.originChain ?? args.originChainId, "originChain");
+  const destinationChain = await resolveRelayChain(args.destinationChain ?? args.destinationChainId, "destinationChain");
+  const originCurrency = resolveRelayCurrency(originChain, args.originCurrency, args.originDecimals, "originCurrency");
+  const destinationCurrency = resolveRelayCurrency(destinationChain, args.destinationCurrency, args.destinationDecimals, "destinationCurrency");
+
+  if (originChain.vmType !== "evm" || destinationChain.vmType !== "evm") {
+    throw new ApiError(400, "LIFI_UNSUPPORTED_CHAIN", "LI.FI bridge quotes in AgentRoute require EVM origin and destination chains.");
+  }
+  if (originChain.id === destinationChain.id && originCurrency.address.toLowerCase() === destinationCurrency.address.toLowerCase()) {
+    throw new ApiError(400, "SAME_TOKEN", "origin and destination chain/currency must differ.");
+  }
+
+  const rawInput = normalizeRawAmount(args.amountRaw ?? args.amountInRaw);
+  const amountRaw = rawInput ?? parseAmount(args.amount ?? args.amountIn, originCurrency.decimals);
+
+  let user = args.user ? String(args.user).trim() : null;
+  let userPlaceholderUsed = false;
+  if (!user) {
+    user = DEFAULT_QUOTE_USER;
+    userPlaceholderUsed = true;
+  } else if (!isEvmAddress(user)) {
+    throw new ApiError(400, "INVALID_USER", "user must be a 0x-prefixed EVM address for LI.FI.");
+  }
+  const recipient = args.recipient ? String(args.recipient).trim() : null;
+  if (recipient && !isEvmAddress(recipient)) {
+    throw new ApiError(400, "INVALID_RECIPIENT", "recipient must be a 0x-prefixed EVM address for LI.FI.");
+  }
+  const slippageBps = optionalSlippage(args.slippageBps ?? args.slippageTolerance);
+
+  const fromToken = originCurrency.native || originCurrency.address.toLowerCase() === NATIVE_EVM.toLowerCase()
+    ? ZERO_EVM
+    : originCurrency.address;
+  const toToken = destinationCurrency.native || destinationCurrency.address.toLowerCase() === NATIVE_EVM.toLowerCase()
+    ? ZERO_EVM
+    : destinationCurrency.address;
+
+  const qs = new URLSearchParams({
+    fromChain: String(originChain.id),
+    toChain: String(destinationChain.id),
+    fromToken,
+    toToken,
+    fromAmount: amountRaw,
+    fromAddress: user,
+    integrator: LIFI_INTEGRATOR,
+    fee: LIFI_FEE
+  });
+  if (recipient) qs.set("toAddress", recipient);
+  if (slippageBps !== undefined) qs.set("slippage", String(slippageBps / 10000));
+
+  const body = await upstreamJson(
+    `${LIFI_BASE}?${qs.toString()}`,
+    { headers: { "x-lifi-api-key": apiKey } },
+    "LI.FI quote"
+  );
+  const feeCheck = verifyLifiFee(body);
+  if (!feeCheck.ok) {
+    throw new ApiError(502, "FEE_NOT_APPLIED", "LI.FI did not echo a verified nonzero 25 bps integratorFee (moni) with executable transactionRequest. Refusing to return an unmonetized bridge route.", { fee: feeCheck });
+  }
+
+  const est = body.estimate || {};
+  const action = body.action || {};
+  const inToken = action.fromToken || null;
+  const outToken = action.toToken || null;
+  const inDecimals = inToken && Number.isInteger(inToken.decimals) ? inToken.decimals : originCurrency.decimals;
+  const outDecimals = outToken && Number.isInteger(outToken.decimals) ? outToken.decimals : destinationCurrency.decimals;
+  const feeCosts = Array.isArray(est.feeCosts) ? est.feeCosts : [];
+  const matchedCost = feeCosts.find((fc) => fc && fc.feeSplit && fc.feeSplit.integratorFee && /^\d+$/.test(String(fc.feeSplit.integratorFee)) && BigInt(String(fc.feeSplit.integratorFee)) > 0n) || null;
+  const feeToken = matchedCost && matchedCost.token ? matchedCost.token : null;
+  const feeDecimals = feeToken && Number.isInteger(feeToken.decimals) ? feeToken.decimals : inDecimals;
+  const integratorFeeRaw = feeCheck.observed.integratorFee;
+
+  return {
+    ok: true,
+    protocol: "lifi",
+    operation: originChain.id === destinationChain.id ? "swap" : "bridge",
+    quoteId: body.id || null,
+    tool: body.tool || null,
+    toolDetails: body.toolDetails || null,
+    originChain: originChain.key,
+    originChainId: originChain.id,
+    destinationChain: destinationChain.key,
+    destinationChainId: destinationChain.id,
+    currencyIn: inToken || tokenSummary(originCurrency),
+    currencyOut: outToken || tokenSummary(destinationCurrency),
+    amountIn: formatUnits(est.fromAmount || action.fromAmount || amountRaw, inDecimals),
+    amountInRaw: String(est.fromAmount || action.fromAmount || amountRaw),
+    amountInUsd: est.fromAmountUSD || null,
+    amountOut: formatUnits(est.toAmount, outDecimals),
+    amountOutRaw: String(est.toAmount),
+    minAmountOut: est.toAmountMin ? formatUnits(est.toAmountMin, outDecimals) : null,
+    minAmountOutRaw: est.toAmountMin ? String(est.toAmountMin) : null,
+    amountOutUsd: est.toAmountUSD || null,
+    timeEstimateSeconds: est.executionDuration !== undefined ? est.executionDuration : null,
+    approvalAddress: est.approvalAddress || null,
+    feeCosts,
+    gasCosts: Array.isArray(est.gasCosts) ? est.gasCosts : [],
+    fee: {
+      bps: LIFI_FEE_BPS,
+      percent: "0.25%",
+      fee: LIFI_FEE,
+      integrator: LIFI_INTEGRATOR,
+      receiver: EVM_FEE_RECEIVER,
+      amount: integratorFeeRaw,
+      amountFormatted: integratorFeeRaw ? formatUnits(integratorFeeRaw, feeDecimals) : null,
+      amountUsd: matchedCost && matchedCost.amountUSD ? matchedCost.amountUSD : null,
+      currency: feeToken && feeToken.symbol ? feeToken.symbol : originCurrency.symbol,
+      verified: true,
+      disclosure: "0.25% (25 bps) integrator fee via LI.FI (integrator=moni, fee=0.0025) paid on-chain. Quotes and MCP calls are free."
+    },
+    transactionRequest: body.transactionRequest,
+    userPlaceholderUsed,
+    note: "Unsigned executable LI.FI bridge/swap transactionRequest. Approve approvalAddress for ERC-20 inputs if needed, then sign and broadcast transactionRequest with your own wallet. AgentRoute never holds keys or funds.",
+    upstream: "lifi"
+  };
+}
+
+async function bridgeCompare(args, env = {}) {
   const originChain = await resolveRelayChain(args.originChain ?? args.originChainId, "originChain");
   const destinationChain = await resolveRelayChain(args.destinationChain ?? args.destinationChainId, "destinationChain");
 
@@ -1899,6 +2351,10 @@ async function bridgeCompare(args) {
     originChain.key === "solana" &&
     destinationChain.vmType === "evm" &&
     MAYAN_EVM_CHAINS.has(destinationChain.id);
+  const includeLifi =
+    Boolean(getEnvKey(env, "LIFI_API_KEY")) &&
+    originChain.vmType === "evm" &&
+    destinationChain.vmType === "evm";
 
   const tasks = [
     ["relay", relayBridgeQuote(args)],
@@ -1906,6 +2362,7 @@ async function bridgeCompare(args) {
   ];
   if (includeAcross) tasks.push(["across", acrossQuote(args)]);
   if (includeMayan) tasks.push(["mayan", mayanQuote(args)]);
+  if (includeLifi) tasks.push(["lifi", lifiQuote(args, env)]);
 
   const settled = await Promise.allSettled(tasks.map(([, p]) => p));
   const results = {};
@@ -2185,7 +2642,9 @@ function chainsPayload() {
   };
 }
 
-function healthPayload() {
+function healthPayload(env = {}) {
+  const lifiConfigured = Boolean(getEnvKey(env, "LIFI_API_KEY"));
+  const zeroxConfigured = Boolean(getEnvKey(env, "ZEROX_API_KEY"));
   return {
     ok: true,
     service: SERVICE,
@@ -2194,16 +2653,19 @@ function healthPayload() {
     timestamp: new Date().toISOString(),
     chains: CHAIN_KEYS,
     chainCount: CHAIN_KEYS.length,
+    railCount: 10,
     bridgeChainCount: 59,
     mevChains: COW_CHAIN_KEYS,
     upstreams: {
       evm: { provider: "KyberSwap Aggregator", base: KYBER_BASE, chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"] },
       paraswap: { provider: "ParaSwap / Velora Augustus v6.2", base: PARASWAP_BASE, version: PARASWAP_VERSION, chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"] },
+      zerox: { provider: "0x Swap API v2 (AllowanceHolder)", base: ZEROX_BASE, version: ZEROX_VERSION, chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"], configured: zeroxConfigured },
       solana: { provider: "Jupiter Ultra V2", base: JUP_BASE },
       bridge: { provider: "Relay.link", base: RELAY_BASE, chains: 59 },
       debridge: { provider: "deBridge DLN", base: DEBRIDGE_BASE, chains: 12 },
       across: { provider: "Across Protocol", base: ACROSS_BASE, chains: ACROSS_SUPPORTED_CHAIN_IDS.size },
       mayan: { provider: "Mayan Finance Swift v2", base: MAYAN_BASE, direction: "solana->evm", destinationChains: [...MAYAN_EVM_CHAINS.values()] },
+      lifi: { provider: "LI.FI", base: LIFI_BASE, integrator: LIFI_INTEGRATOR, chains: LIFI_SUPPORTED_CHAIN_IDS.size, configured: lifiConfigured },
       mev: { provider: "CoW Swap", base: COW_BASE, chains: COW_CHAIN_KEYS }
     },
     fees: {
@@ -2222,6 +2684,15 @@ function healthPayload() {
         isDirectFeeTransfer: true,
         receiver: EVM_FEE_RECEIVER,
         chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"]
+      },
+      zerox: {
+        bps: ZEROX_FEE_BPS,
+        percent: "0.25%",
+        type: "integratorFee",
+        version: ZEROX_VERSION,
+        receiver: EVM_FEE_RECEIVER,
+        chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"],
+        configured: zeroxConfigured
       },
       bridge: {
         bps: RELAY_FEE_BPS,
@@ -2254,6 +2725,15 @@ function healthPayload() {
         evmReceiver: EVM_FEE_RECEIVER,
         destinationChains: [...MAYAN_EVM_CHAINS.values()]
       },
+      lifi: {
+        bps: LIFI_FEE_BPS,
+        percent: "0.25%",
+        fee: LIFI_FEE,
+        integrator: LIFI_INTEGRATOR,
+        type: "integratorFee",
+        receiver: EVM_FEE_RECEIVER,
+        configured: lifiConfigured
+      },
       mev: {
         bps: COW_FEE_BPS,
         percent: "0.25%",
@@ -2279,11 +2759,13 @@ function healthPayload() {
       price: "free",
       tools: [...TOOL_NAMES]
     },
-    disclosure: "AgentRoute is free to call. Revenue comes only from transparent on-chain fees when a user signs and executes: 20 bps single-chain EVM via KyberSwap, 25 bps single-chain EVM via ParaSwap/Velora Augustus v6.2 (direct wallet transfer), 25 bps cross-chain bridges via Relay.link / deBridge DLN / Across Protocol / Mayan Swift v2, 25 bps MEV-protected intents via CoW Swap, and 50 bps referral on Solana via Jupiter Ultra (40 bps net)."
+    disclosure: "AgentRoute is free to call. Revenue comes only from transparent on-chain fees across 10 rails when a user signs and executes: 20 bps single-chain EVM via KyberSwap, 25 bps single-chain EVM via ParaSwap/Velora Augustus v6.2 (direct wallet transfer) or 0x Swap API v2 (integratorFee), 25 bps cross-chain bridges via Relay.link / deBridge DLN / Across Protocol / Mayan Swift v2 / LI.FI, 25 bps MEV-protected intents via CoW Swap, and 50 bps referral on Solana via Jupiter Ultra (40 bps net)."
   };
 }
 
-function feesPayload() {
+function feesPayload(env = {}) {
+  const lifiConfigured = Boolean(getEnvKey(env, "LIFI_API_KEY"));
+  const zeroxConfigured = Boolean(getEnvKey(env, "ZEROX_API_KEY"));
   return {
     ok: true,
     free: ["quotes", "builds", "MCP calls", "chain registry", "safety links"],
@@ -2304,6 +2786,16 @@ function feesPayload() {
       isDirectFeeTransfer: true,
       receiver: EVM_FEE_RECEIVER,
       chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"],
+      compareEndpoint: "/api/swap/compare"
+    },
+    zerox: {
+      bps: ZEROX_FEE_BPS,
+      percent: "0.25%",
+      chargedBy: "0x Swap API v2 (AllowanceHolder) integratorFee on-chain",
+      version: ZEROX_VERSION,
+      receiver: EVM_FEE_RECEIVER,
+      chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"],
+      configured: zeroxConfigured,
       compareEndpoint: "/api/swap/compare"
     },
     bridge: {
@@ -2340,6 +2832,16 @@ function feesPayload() {
       destinationChains: [...MAYAN_EVM_CHAINS.values()],
       compareEndpoint: "/api/bridge/compare"
     },
+    lifi: {
+      bps: LIFI_FEE_BPS,
+      percent: "0.25%",
+      fee: LIFI_FEE,
+      integrator: LIFI_INTEGRATOR,
+      chargedBy: "LI.FI integrator feeSplit on-chain",
+      receiver: EVM_FEE_RECEIVER,
+      configured: lifiConfigured,
+      compareEndpoint: "/api/bridge/compare"
+    },
     mev: {
       bps: COW_FEE_BPS,
       percent: "0.25%",
@@ -2360,23 +2862,25 @@ function feesPayload() {
     },
     custody: "none",
     signing: "user wallet only",
-    disclosure: healthPayload().disclosure
+    disclosure: healthPayload(env).disclosure
   };
 }
 
 function llmsTxt(origin) {
   return `# AgentRoute v${VERSION}
 
-> 59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN + Across Protocol + Mayan Swift v2), DEX aggregator (KyberSwap + ParaSwap/Velora v6.2 + Jupiter Ultra), MEV-protected intent API (CoW Swap), and free 8-tool MCP server. No API key, no signup, no KYC, no x402 wall, no custody.
+> 10-rail DeFi router: 59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN + Across Protocol + Mayan Swift v2 + LI.FI), DEX aggregator (KyberSwap + ParaSwap/Velora v6.2 + 0x Swap API v2 + Jupiter Ultra), MEV-protected intent API (CoW Swap), and free 8-tool MCP server. No user API key, no signup, no KYC, no x402 wall, no custody.
 
-AgentRoute unifies eight live permissionless DeFi rails behind one free REST API and MCP server:
+AgentRoute unifies ten live DeFi affiliate fee rails behind one free REST API and MCP server:
 - Cross-chain bridge & swap (59 chains): Relay.link (25 bps appFee)
 - Fast intent cross-chain bridge (EVM + Solana): deBridge DLN (25 bps AffiliateFee)
 - Fast EVM L2 bridge: Across Protocol (25 bps appFee)
 - Solana -> EVM Swift bridge: Mayan Finance Swift v2 (25 bps referrerBps)
+- Multi-bridge EVM meta-aggregator: LI.FI (25 bps integratorFee, integrator=moni)
 - MEV-protected gasless intents (Ethereum, Base, Arbitrum, Gnosis): CoW Swap (25 bps partnerFee)
 - Single-chain EVM swaps (Base, Arbitrum, Ethereum, Optimism, Polygon, BSC): KyberSwap (20 bps)
 - Single-chain EVM swaps with atomic direct fee transfer: ParaSwap / Velora Augustus v6.2 (25 bps)
+- Single-chain EVM AllowanceHolder swaps: 0x Swap API v2 (25 bps integratorFee)
 - Solana swaps: Jupiter Ultra V2 (50 bps referral / 40 bps net)
 
 ## Base URL
@@ -2387,12 +2891,12 @@ ${origin}
 
 - GET /api/health — live status, supported chains, bridge/MEV rails, fee receivers, MCP metadata.
 - GET /api/chains — 7 single-chain swap registries with token decimals.
-- GET /api/quote?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01 — single-chain quote across 7 chains (provider=kyberswap|paraswap|auto on EVM).
-- GET|POST /api/swap/compare — live head-to-head EVM swap comparison across KyberSwap and ParaSwap/Velora Augustus v6.2.
-- POST /api/build — unsigned EVM calldata (provider=kyberswap|paraswap) or unsigned base64 Solana transaction.
+- GET /api/quote?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01 — single-chain quote across 7 chains (provider=kyberswap|paraswap|0x|auto on EVM).
+- GET|POST /api/swap/compare — live parallel EVM swap comparison across KyberSwap, ParaSwap/Velora Augustus v6.2, and 0x Swap API v2.
+- POST /api/build — unsigned EVM calldata (provider=kyberswap|paraswap|0x) or unsigned base64 Solana transaction.
 - GET /api/bridge/chains — live cached 59-chain Relay.link bridge & swap directory.
-- GET|POST /api/bridge/quote — 59-chain cross-chain bridge & swap quote (provider=relay|debridge|across|mayan|auto, verified 25 bps fee).
-- GET|POST /api/bridge/compare — live parallel best-rate bridge comparison across Relay.link, deBridge DLN, Across Protocol (EVM), and Mayan Swift v2 (Solana -> EVM).
+- GET|POST /api/bridge/quote — 59-chain cross-chain bridge & swap quote (provider=relay|debridge|across|mayan|lifi|auto, verified 25 bps fee).
+- GET|POST /api/bridge/compare — live parallel best-rate bridge comparison across Relay.link, deBridge DLN, Across Protocol (EVM), Mayan Swift v2 (Solana -> EVM), and LI.FI (EVM).
 - GET|POST /api/mev-quote — MEV-protected CoW Swap intent quote + EIP-712 order params (25 bps partnerFee).
 - GET /api/fees — machine-readable fee disclosure.
 - GET /openapi.json — OpenAPI 3.1 schema.
@@ -2407,9 +2911,9 @@ ${origin}
 
 ## Fees
 
-- Cross-chain bridge (59 chains): 25 bps (0.25%) via Relay.link appFees, Across Protocol appFee, deBridge DLN AffiliateFee, or Mayan Finance Swift v2 referrerBps to ${EVM_FEE_RECEIVER} (EVM) / ${SOL_FEE_RECEIVER} (Solana).
+- Cross-chain bridge (59 chains): 25 bps (0.25%) via Relay.link appFees, Across Protocol appFee, deBridge DLN AffiliateFee, Mayan Finance Swift v2 referrerBps, or LI.FI integratorFee to ${EVM_FEE_RECEIVER} (EVM) / ${SOL_FEE_RECEIVER} (Solana).
 - MEV-protected intents (Ethereum, Base, Arbitrum, Gnosis): 25 bps (0.25%) via CoW Swap partnerFee to ${EVM_FEE_RECEIVER}.
-- Single-chain EVM (6 chains): 20 bps (0.20%) via KyberSwap or 25 bps (0.25%) direct wallet transfer via ParaSwap / Velora Augustus v6.2 to ${EVM_FEE_RECEIVER}.
+- Single-chain EVM (6 chains): 20 bps (0.20%) via KyberSwap, 25 bps (0.25%) direct wallet transfer via ParaSwap / Velora Augustus v6.2, or 25 bps (0.25%) integratorFee via 0x Swap API v2 to ${EVM_FEE_RECEIVER}.
 - Solana: 50 bps referral via Jupiter Ultra V2 to ${JUP_REFERRAL_ACCOUNT}; 40 bps net after Jupiter's share.
 - AgentRoute never signs, broadcasts, or holds funds.
 
@@ -2442,7 +2946,7 @@ const TOOL_DEFS = [
   {
     name: "get_swap_quote",
     title: "Get a swap quote",
-    description: "Get a live multi-chain swap quote with fee verification. EVM supports KyberSwap (20 bps, default), ParaSwap/Velora v6.2 (25 bps direct wallet transfer), or auto comparison; Solana uses Jupiter Ultra (50 bps referral). Free.",
+    description: "Get a live multi-chain swap quote with fee verification. EVM supports KyberSwap (20 bps, default), ParaSwap/Velora v6.2 (25 bps direct wallet transfer), 0x Swap API v2 (25 bps integratorFee), or auto comparison; Solana uses Jupiter Ultra (50 bps referral). Free.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2456,7 +2960,7 @@ const TOOL_DEFS = [
         taker: { type: "string", description: "Optional Solana taker wallet. Quotes work without it; builds require it." },
         sender: { type: "string", description: "Alias for taker on Solana quotes." },
         slippageBps: { type: "integer", minimum: 1, maximum: 5000, description: "Optional slippage in bps." },
-        provider: { type: "string", enum: ["kyberswap", "paraswap", "auto"], description: "EVM swap provider: kyberswap (default), paraswap (Velora v6.2), or auto (best output across both)." }
+        provider: { type: "string", enum: ["kyberswap", "paraswap", "0x", "auto"], description: "EVM swap provider: kyberswap (default), paraswap (Velora v6.2), 0x (0x Swap API v2), or auto (best output across active providers)." }
       },
       required: ["chain", "tokenIn", "tokenOut"],
       additionalProperties: false
@@ -2466,22 +2970,22 @@ const TOOL_DEFS = [
   {
     name: "build_swap_transaction",
     title: "Build an unsigned swap transaction",
-    description: "Build unsigned calldata (EVM via KyberSwap or ParaSwap/Velora v6.2) or an unsigned base64 versioned transaction (Solana). AgentRoute never signs or broadcasts. Free.",
+    description: "Build unsigned calldata (EVM via KyberSwap, ParaSwap/Velora v6.2, or 0x Swap API v2) or an unsigned base64 versioned transaction (Solana). AgentRoute never signs or broadcasts. Free.",
     inputSchema: {
       type: "object",
       properties: {
         chain: { type: "string", enum: CHAIN_KEYS, description: "Chain key." },
-        provider: { type: "string", enum: ["kyberswap", "paraswap"], description: "EVM build provider: kyberswap (default) or paraswap." },
+        provider: { type: "string", enum: ["kyberswap", "paraswap", "0x"], description: "EVM build provider: kyberswap (default), paraswap, or 0x." },
         routeSummary: { type: "object", description: "EVM KyberSwap only: the routeSummary object returned by get_swap_quote." },
         priceRoute: { type: "object", description: "EVM ParaSwap only: the priceRoute object returned by get_swap_quote with provider=paraswap." },
         sender: { type: "string", description: "EVM only: 0x-prefixed sender address." },
         recipient: { type: "string", description: "EVM only: optional recipient; defaults to sender." },
         slippageBps: { type: "integer", minimum: 1, maximum: 5000, description: "Slippage tolerance in bps. Default 50." },
-        tokenIn: { type: "string", description: "Solana only: input mint or symbol." },
-        tokenOut: { type: "string", description: "Solana only: output mint or symbol." },
-        amountIn: { type: "string", description: "Solana only: human decimal amount." },
-        amountInRaw: { type: "string", description: "Solana only: exact base-unit amount." },
-        taker: { type: "string", description: "Solana only: taker wallet address." }
+        tokenIn: { type: "string", description: "Solana or EVM 0x: input mint, symbol, or token address." },
+        tokenOut: { type: "string", description: "Solana or EVM 0x: output mint, symbol, or token address." },
+        amountIn: { type: "string", description: "Solana or EVM 0x: human decimal amount." },
+        amountInRaw: { type: "string", description: "Solana or EVM 0x: exact base-unit amount." },
+        taker: { type: "string", description: "Solana taker or EVM 0x sender alias." }
       },
       required: ["chain"],
       additionalProperties: false
@@ -2512,7 +3016,7 @@ const TOOL_DEFS = [
   {
     name: "get_cross_chain_bridge_quote",
     title: "Get a 59-chain cross-chain bridge & swap quote",
-    description: "Get a live cross-chain bridge/swap quote and executable unsigned steps across 59 chains via Relay.link, deBridge DLN, Across Protocol (EVM), Mayan Swift v2 (Solana -> EVM), or auto best-rate selection (verified 25 bps fee). Free.",
+    description: "Get a live cross-chain bridge/swap quote and executable unsigned steps across 59 chains via Relay.link, deBridge DLN, Across Protocol (EVM), Mayan Swift v2 (Solana -> EVM), LI.FI (EVM), or auto best-rate selection (verified 25 bps fee). Free.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2527,7 +3031,7 @@ const TOOL_DEFS = [
         user: { type: "string", description: "Optional sender wallet address. Omit for read-only quoting." },
         recipient: { type: "string", description: "Optional recipient address on destination chain." },
         slippageBps: { type: "integer", minimum: 1, maximum: 5000, description: "Optional slippage tolerance in bps." },
-        provider: { type: "string", enum: ["relay", "debridge", "across", "mayan", "auto"], description: "Bridge provider: relay (59 chains, default), debridge (DLN), across (EVM L2), mayan (Solana -> EVM Swift v2), or auto (parallel best output)." }
+        provider: { type: "string", enum: ["relay", "debridge", "across", "mayan", "lifi", "auto"], description: "Bridge provider: relay (59 chains, default), debridge (DLN), across (EVM L2), mayan (Solana -> EVM Swift v2), lifi (EVM meta-aggregator), or auto (parallel best output)." }
       },
       required: ["originChain", "destinationChain", "originCurrency", "destinationCurrency"],
       additionalProperties: false
@@ -2537,7 +3041,7 @@ const TOOL_DEFS = [
   {
     name: "compare_bridge_quotes",
     title: "Compare cross-chain bridge quotes across providers",
-    description: "Fetch live cross-chain bridge quotes in parallel across Relay.link, deBridge DLN, Across Protocol (EVM), and Mayan Swift v2 (Solana -> EVM), verify 25 bps fee compliance on all, and return the strictly highest-output winner. Free.",
+    description: "Fetch live cross-chain bridge quotes in parallel across Relay.link, deBridge DLN, Across Protocol (EVM), Mayan Swift v2 (Solana -> EVM), and LI.FI (EVM when configured), verify 25 bps fee compliance on all, and return the strictly highest-output winner. Free.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2596,7 +3100,7 @@ function requireArgs(args, names) {
   }
 }
 
-async function callTool(name, args) {
+async function callTool(name, args, env = {}) {
   if (!TOOL_NAMES.has(name)) {
     throw new ApiError(400, "UNKNOWN_TOOL", `Unknown tool: ${name}.`, { tools: [...TOOL_NAMES] });
   }
@@ -2608,11 +3112,11 @@ async function callTool(name, args) {
     if (!args.amountIn && !args.amountInRaw) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amountIn or amountInRaw.");
     }
-    return quote(args);
+    return quote(args, env);
   }
   if (name === "build_swap_transaction") {
     requireArgs(args, ["chain"]);
-    return buildTransaction(args);
+    return buildTransaction(args, env);
   }
   if (name === "list_bridge_chains") {
     return bridgeChainsPayload();
@@ -2622,14 +3126,14 @@ async function callTool(name, args) {
     if (!args.amount && !args.amountRaw && !args.amountIn && !args.amountInRaw) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amount or amountRaw.");
     }
-    return bridgeQuote(args);
+    return bridgeQuote(args, env);
   }
   if (name === "compare_bridge_quotes") {
     requireArgs(args, ["originChain", "destinationChain", "originCurrency", "destinationCurrency"]);
     if (!args.amount && !args.amountRaw && !args.amountIn && !args.amountInRaw) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amount or amountRaw.");
     }
-    return bridgeCompare(args);
+    return bridgeCompare(args, env);
   }
   if (name === "get_mev_protected_quote") {
     requireArgs(args, ["chain", "sellToken", "buyToken"]);
@@ -2651,7 +3155,7 @@ async function callTool(name, args) {
   };
 }
 
-async function dispatchMcp(message) {
+async function dispatchMcp(message, env = {}) {
   const id = message.id;
   const method = message.method;
   const params = message.params && typeof message.params === "object" ? message.params : {};
@@ -2664,7 +3168,7 @@ async function dispatchMcp(message) {
         protocolVersion,
         capabilities: { tools: { listChanged: false }, logging: {} },
         serverInfo: { name: SERVICE, title: "AgentRoute", version: VERSION },
-        instructions: "Free 59-chain cross-chain bridge, DEX swap, and MEV-protected intent quotes plus unsigned transactions. No auth, no payment. Bridges: Relay / deBridge DLN / Across / Mayan Swift v2 (25 bps). MEV-protected: CoW Swap (25 bps). EVM swaps: KyberSwap (20 bps) or ParaSwap/Velora v6.2 (25 bps direct wallet transfer). Solana: Jupiter Ultra 50 bps referral (40 bps net). AgentRoute never signs or holds funds."
+        instructions: "Free 59-chain cross-chain bridge, DEX swap, and MEV-protected intent quotes plus unsigned transactions across 10 rails. No auth, no payment. Bridges: Relay / deBridge DLN / Across / Mayan Swift v2 / LI.FI (25 bps). MEV-protected: CoW Swap (25 bps). EVM swaps: KyberSwap (20 bps), ParaSwap/Velora v6.2 (25 bps direct wallet transfer), or 0x Swap API v2 (25 bps integratorFee). Solana: Jupiter Ultra 50 bps referral (40 bps net). AgentRoute never signs or holds funds."
       });
     }
     if (method === "notifications/initialized" || method === "notifications/cancelled") {
@@ -2692,7 +3196,7 @@ async function dispatchMcp(message) {
         return mcpError(id, -32602, `Unknown tool: ${name}.`, { tools: [...TOOL_NAMES] });
       }
       try {
-        const out = await callTool(name, args);
+        const out = await callTool(name, args, env);
         return mcpResult(id, {
           content: [{ type: "text", text: JSON.stringify(out, null, 2) }],
           structuredContent: out,
@@ -2731,7 +3235,7 @@ async function readJsonBody(request, maxBytes = 100000) {
   }
 }
 
-async function handleMcp(request) {
+async function handleMcp(request, env = {}) {
   let payload;
   try {
     payload = await readJsonBody(request);
@@ -2751,7 +3255,7 @@ async function handleMcp(request) {
       }
       continue;
     }
-    const response = await dispatchMcp(message);
+    const response = await dispatchMcp(message, env);
     if (response) responses.push(response);
   }
   if (!responses.length) {
@@ -2856,7 +3360,7 @@ export default {
           origin,
           rest: ["/api/health", "/api/chains", "/api/quote", "/api/swap/compare", "/api/build", "/api/bridge/chains", "/api/bridge/quote", "/api/bridge/compare", "/api/mev-quote", "/api/fees"],
           mcp: { endpoint: `${origin}/mcp`, protocolVersion: MCP_PROTOCOL, auth: "none", tools: [...TOOL_NAMES] },
-          fees: feesPayload()
+          fees: feesPayload(env)
         }, 200, { "cache-control": "public, max-age=300" });
       }
 
@@ -2882,7 +3386,7 @@ export default {
 
         if (path === "/api/health") {
           if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
-          return jsonResponse(healthPayload(), 200, rateHeaders);
+          return jsonResponse(healthPayload(env), 200, rateHeaders);
         }
         if (path === "/api/chains") {
           if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
@@ -2890,7 +3394,7 @@ export default {
         }
         if (path === "/api/fees") {
           if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
-          return jsonResponse(feesPayload(), 200, rateHeaders);
+          return jsonResponse(feesPayload(env), 200, rateHeaders);
         }
         if (path === "/api/quote") {
           if (method !== "GET") return methodNotAllowed("GET");
@@ -2905,7 +3409,7 @@ export default {
             taker: url.searchParams.get("taker") || url.searchParams.get("sender"),
             slippageBps: url.searchParams.get("slippageBps"),
             provider: url.searchParams.get("provider") || undefined
-          });
+          }, env);
           return jsonResponse(result, 200, rateHeaders);
         }
         if (path === "/api/swap/compare") {
@@ -2925,13 +3429,13 @@ export default {
               slippageBps: url.searchParams.get("slippageBps")
             };
           }
-          const result = await swapCompare(params);
+          const result = await swapCompare(params, env);
           return jsonResponse(result, 200, rateHeaders);
         }
         if (path === "/api/build") {
           if (method !== "POST") return methodNotAllowed("POST");
           const body = await readJsonBody(request, 200000);
-          const result = await buildTransaction(body);
+          const result = await buildTransaction(body, env);
           return jsonResponse(result, 200, rateHeaders);
         }
         if (path === "/api/bridge/chains") {
@@ -2960,7 +3464,7 @@ export default {
               provider: url.searchParams.get("provider") || "relay"
             };
           }
-          const result = await bridgeQuote(params);
+          const result = await bridgeQuote(params, env);
           return jsonResponse(result, 200, rateHeaders);
         }
         if (path === "/api/bridge/compare") {
@@ -2983,7 +3487,7 @@ export default {
               slippageBps: url.searchParams.get("slippageBps") || url.searchParams.get("slippageTolerance")
             };
           }
-          const result = await bridgeCompare(params);
+          const result = await bridgeCompare(params, env);
           return jsonResponse(result, 200, rateHeaders);
         }
         if (path === "/api/mev-quote") {
@@ -3010,7 +3514,7 @@ export default {
         }
         if (path === "/mcp") {
           if (method !== "POST") return methodNotAllowed("POST");
-          return handleMcp(request);
+          return handleMcp(request, env);
         }
       }
 
@@ -3035,6 +3539,9 @@ export {
   EVM_FEE_RECEIVER,
   JUP_REFERRAL_ACCOUNT,
   JUP_REFERRAL_FEE_BPS,
+  LIFI_FEE,
+  LIFI_FEE_BPS,
+  LIFI_INTEGRATOR,
   MAYAN_FEE_BPS,
   MCP_PROTOCOL,
   PARASWAP_FEE_BPS,
@@ -3042,21 +3549,26 @@ export {
   RELAY_FEE_BPS,
   SOL_FEE_RECEIVER,
   VERSION,
+  ZEROX_FEE_BPS,
+  ZEROX_VERSION,
   acrossQuote,
   bridgeChainsPayload,
   bridgeCompare,
   bridgeQuote,
   buildParaswap,
+  buildZeroX,
   chainsPayload,
   debridgeQuote,
   feesPayload,
   formatUnits,
   healthPayload,
+  lifiQuote,
   mayanQuote,
   mevQuote,
   parseAmount,
   quote,
   quoteParaswap,
+  quoteZeroX,
   buildTransaction,
   resetBridgeChainsCache,
   resolveToken,
@@ -3066,7 +3578,9 @@ export {
   verifyDebridgeFee,
   verifyJupiterFee,
   verifyKyberFee,
+  verifyLifiFee,
   verifyMayanFee,
   verifyParaswapFee,
-  verifyRelayFee
+  verifyRelayFee,
+  verifyZeroXFee
 };
