@@ -1,5 +1,7 @@
 # AgentRoute v2.0
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-adityawirawan002-agentroute-6c966161/badge.svg)](https://www.tensorblock.co/mcp/servers/github-adityawirawan002-agentroute-6c966161)
+
 **One endpoint. 59 chains. Zero gatekeeping.**
 
 [![AgentRoute MCP server](https://glama.ai/mcp/servers/adityawirawan002/agentroute/badges/score.svg)](https://glama.ai/mcp/servers/adityawirawan002/agentroute)
