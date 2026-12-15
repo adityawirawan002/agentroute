@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentRoute",
-    "version": "2.1.0",
-    "description": "59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN), DEX aggregator, MEV-protected intent API, and free 8-tool MCP server. Cross-chain routes compare Relay.link (25 bps appFee) and deBridge DLN (25 bps AffiliateFee); MEV-protected intents use CoW Swap (25 bps partnerFee); single-chain EVM routes use KyberSwap (20 bps); Solana routes use Jupiter Ultra V2 (50 bps referral / 40 bps net). Quotes, builds, and MCP calls are free.",
+    "version": "2.2.0",
+    "description": "59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN + Across Protocol + Mayan Swift v2), DEX aggregator (KyberSwap + ParaSwap/Velora Augustus v6.2 + Jupiter Ultra V2), MEV-protected CoW Swap intent API, and free 8-tool MCP server. Cross-chain routes compare Relay.link (25 bps appFee), deBridge DLN (25 bps AffiliateFee), Across Protocol (25 bps appFee, EVM), and Mayan Finance Swift v2 (25 bps referrerBps, Solana -> EVM); MEV-protected intents use CoW Swap (25 bps partnerFee); single-chain EVM swaps compare KyberSwap (20 bps) and ParaSwap/Velora Augustus v6.2 (25 bps direct wallet transfer); Solana swaps use Jupiter Ultra V2 (50 bps referral / 40 bps net). Quotes, builds, and MCP calls are free.",
     "license": {
       "name": "MIT"
     }
@@ -25,7 +25,7 @@
     },
     {
       "name": "bridge",
-      "description": "59-chain cross-chain bridge and swap quotes via Relay.link (25 bps)"
+      "description": "59-chain cross-chain bridge and swap quotes via Relay.link, deBridge DLN, Across Protocol, and Mayan Finance Swift v2 (25 bps)"
     },
     {
       "name": "mev",
@@ -198,6 +198,21 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 5000
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "description": "EVM swap provider: kyberswap (default, 20 bps), paraswap (Velora Augustus v6.2, 25 bps direct transfer), or auto (best output across both).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "kyberswap",
+                "paraswap",
+                "auto"
+              ],
+              "default": "kyberswap"
             }
           }
         ],
@@ -405,6 +420,23 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 5000
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "description": "Bridge provider: relay (default, 59 chains), debridge (DLN), across (EVM L2), mayan (Solana -> EVM Swift v2), or auto (parallel best output).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relay",
+                "debridge",
+                "across",
+                "mayan",
+                "auto"
+              ],
+              "default": "relay"
             }
           }
         ],
@@ -698,8 +730,8 @@
     },
     "/api/bridge/compare": {
       "get": {
-        "summary": "Compare Relay.link vs deBridge DLN bridge quotes",
-        "description": "Queries Relay.link (25 bps appFee) and deBridge DLN (25 bps AffiliateFee) in parallel and returns the highest-output verified route.",
+        "summary": "Compare Relay.link, deBridge DLN, Across Protocol (EVM), and Mayan Swift v2 (Solana -> EVM) bridge quotes",
+        "description": "Queries Relay.link, deBridge DLN, Across Protocol (for EVM -> EVM routes), and Mayan Finance Swift v2 (for Solana -> EVM routes) in parallel, verifies 25 bps fee compliance on all, and returns the strictly highest amountOutRaw.",
         "parameters": [
           {
             "name": "originChain",
@@ -761,6 +793,141 @@
         "responses": {
           "200": {
             "description": "Head-to-head bridge comparison and winning quote"
+          }
+        },
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/swap/compare": {
+      "get": {
+        "tags": [
+          "swap"
+        ],
+        "summary": "Compare KyberSwap vs ParaSwap / Velora Augustus v6.2 EVM swap quotes",
+        "description": "Queries KyberSwap (20 bps) and ParaSwap / Velora Augustus v6.2 (25 bps direct wallet transfer) in parallel on EVM chains and returns the strictly highest net output.",
+        "parameters": [
+          {
+            "name": "chain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "base",
+                "arbitrum",
+                "ethereum",
+                "optimism",
+                "polygon",
+                "bsc"
+              ]
+            }
+          },
+          {
+            "name": "tokenIn",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tokenOut",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "amountIn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "amountInRaw",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tokenInDecimals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tokenOutDecimals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Head-to-head EVM swap comparison and winning quote"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "swap"
+        ],
+        "summary": "Compare KyberSwap vs ParaSwap / Velora Augustus v6.2 EVM swap quotes (POST)",
+        "description": "JSON body variant of GET /api/swap/compare.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chain",
+                  "tokenIn",
+                  "tokenOut"
+                ],
+                "properties": {
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "arbitrum",
+                      "ethereum",
+                      "optimism",
+                      "polygon",
+                      "bsc"
+                    ]
+                  },
+                  "tokenIn": {
+                    "type": "string"
+                  },
+                  "tokenOut": {
+                    "type": "string"
+                  },
+                  "amountIn": {
+                    "type": "string"
+                  },
+                  "amountInRaw": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Head-to-head EVM swap comparison and winning quote"
           }
         }
       }
@@ -1056,6 +1223,19 @@
           "taker": {
             "type": "string",
             "description": "Solana only"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "kyberswap",
+              "paraswap"
+            ],
+            "default": "kyberswap"
+          },
+          "priceRoute": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "ParaSwap / Velora Augustus v6.2 priceRoute from /api/quote?provider=paraswap"
           }
         },
         "required": [

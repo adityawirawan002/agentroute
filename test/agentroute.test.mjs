@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import worker, {
+  ACROSS_FEE_BPS,
   CHAIN_KEYS,
   COW_CHAIN_KEYS,
   COW_FEE_BPS,
@@ -9,15 +10,21 @@ import worker, {
   EVM_FEE_RECEIVER,
   JUP_REFERRAL_ACCOUNT,
   JUP_REFERRAL_FEE_BPS,
+  MAYAN_FEE_BPS,
   MCP_PROTOCOL,
+  PARASWAP_FEE_BPS,
   RELAY_FEE_BPS,
+  SOL_FEE_RECEIVER,
   VERSION,
   formatUnits,
   parseAmount,
   resetBridgeChainsCache,
+  verifyAcrossFee,
   verifyCowFee,
   verifyJupiterFee,
   verifyKyberFee,
+  verifyMayanFee,
+  verifyParaswapFee,
   verifyRelayFee
 } from "../dist/worker.mjs";
 import {
@@ -40,14 +47,15 @@ function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
+const REAL_FETCH = globalThis.fetch;
+
 function withFetch(t, handler) {
-  const original = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
     return handler(url, init || {});
   };
   t.after(() => {
-    globalThis.fetch = original;
+    globalThis.fetch = REAL_FETCH;
   });
 }
 
@@ -230,7 +238,7 @@ test("GET /api/health reports seven chains and both fee rails", async (t) => {
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.service, "agentroute");
-  assert.equal(body.version, "2.1.0");
+  assert.equal(body.version, "2.2.0");
   assert.equal(body.chainCount, 7);
   assert.equal(body.bridgeChainCount, 59);
   assert.deepEqual(body.mevChains, COW_CHAIN_KEYS);
@@ -522,7 +530,7 @@ test("MCP initialize negotiates 2025-03-26 and advertises tools", async (t) => {
   assert.match(body.result.instructions, /No auth/);
 });
 
-test("MCP tools/list returns all eight advertised v2.1 tools", async (t) => {
+test("MCP tools/list returns all eight advertised v2.2 tools", async (t) => {
   noFetch(t);
   const { response, body } = await callJson("/mcp", {
     method: "POST",
@@ -701,8 +709,9 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const openapi = await callJson("/openapi.json");
   assert.equal(openapi.response.status, 200);
   assert.equal(openapi.body.openapi, "3.1.0");
-  assert.equal(openapi.body.info.version, "2.1.0");
+  assert.equal(openapi.body.info.version, "2.2.0");
   assert.ok(openapi.body.paths["/api/quote"]);
+  assert.ok(openapi.body.paths["/api/swap/compare"]);
   assert.ok(openapi.body.paths["/api/build"]);
   assert.ok(openapi.body.paths["/api/bridge/chains"]);
   assert.ok(openapi.body.paths["/api/bridge/quote"]);
@@ -712,7 +721,7 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const server = await callJson("/server.json");
   assert.equal(server.response.status, 200);
   assert.equal(server.body.name, "io.github.adityawirawan002/agentroute");
-  assert.equal(server.body.version, "2.1.0");
+  assert.equal(server.body.version, "2.2.0");
   assert.equal(server.body.remotes[0].url, "https://route.monis.dpdns.org/mcp");
 
   const llms = await call("/llms.txt");
@@ -807,7 +816,7 @@ test("GET /api/bridge/chains fetches, filters disabled chains, and caches", asyn
   withFetch(t, async (url, init) => {
     calls += 1;
     assert.equal(url, "https://api.relay.link/chains");
-    assert.match(init.headers["user-agent"], /AgentRoute\/2\.1/);
+    assert.match(init.headers["user-agent"], /AgentRoute\/2\.2/);
     return json(relayChainsMock());
   });
   const first = await callJson("/api/bridge/chains");
@@ -836,7 +845,7 @@ test("GET & POST /api/bridge/quote inject 25 bps appFees and normalize steps", a
   });
   const getRes = await callJson("/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01");
   assert.equal(getRes.response.status, 200);
-  assert.match(seenHeaders["user-agent"], /AgentRoute\/2\.1/);
+  assert.match(seenHeaders["user-agent"], /AgentRoute\/2\.2/);
   assert.equal(seenBody.originChainId, 8453);
   assert.equal(seenBody.destinationChainId, 42161);
   assert.equal(seenBody.originCurrency, "0x0000000000000000000000000000000000000000");
@@ -1002,7 +1011,7 @@ test("Embedded zero-dep stdio bridge (bin/agentroute-mcp.mjs) forwards all 8 MCP
 
   const lines = chunks.join("").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(lines.length, 2);
-  assert.equal(lines[0].result.serverInfo.version, "2.1.0");
+  assert.equal(lines[0].result.serverInfo.version, "2.2.0");
   assert.equal(lines[1].result.tools.length, 8);
 });
 
@@ -1133,13 +1142,394 @@ test("LIVE: deBridge DLN Base USDC→Arbitrum USDC echoes 25 bps AffiliateFee", 
   console.log(`LIVE deBridge DLN: ${body.amountIn} Base USDC -> ${body.amountOut} Arb USDC; affFee=${body.fee.amountFormatted} USDC eta=${body.timeEstimateSeconds}s`);
 });
 
-test("LIVE: /api/bridge/compare runs Relay.link vs deBridge DLN in parallel and selects best rate", { skip: SKIP_LIVE }, async () => {
+test("LIVE: /api/bridge/compare runs Relay.link vs deBridge DLN vs Across in parallel and selects best rate", { skip: SKIP_LIVE }, async () => {
   const { response, body } = await callJson("/api/bridge/compare?originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.equal(body.ok, true);
   assert.equal(body.comparison.bothQuoted, true);
-  assert.ok(["relay", "debridge"].includes(body.bestProvider));
-  assert.equal(body.providers.relay.fee.verified, true);
-  assert.equal(body.providers.debridge.fee.verified, true);
-  console.log(`LIVE bridge compare (100 Base USDC->Arb USDC): winner=${body.bestProvider} out=${body.bestAmountOut} spreadBps=${body.comparison.spreadBps}`);
+  assert.ok(["relay", "debridge", "across"].includes(body.bestProvider));
+  assert.equal(body.providers.relay.fee?.verified, true, JSON.stringify(body.providers.relay));
+  assert.equal(body.providers.debridge.fee?.verified, true, JSON.stringify(body.providers.debridge));
+  assert.equal(body.providers.across.fee?.verified, true, JSON.stringify(body.providers.across));
+  assert.equal(body.comparison.quotedCount, 3);
+  console.log(`LIVE bridge compare 3-way (100 Base USDC->Arb USDC): winner=${body.bestProvider} out=${body.bestAmountOut} quoted=${body.comparison.providersQuoted.join(",")} spreadBps=${body.comparison.spreadBps}`);
+});
+
+// ---------------------------------------------------------------------------
+// v2.2.0 New Rails: Across Protocol, ParaSwap / Velora v6.2, Mayan Swift v2
+// ---------------------------------------------------------------------------
+
+function acrossMock(overrides = {}) {
+  return {
+    id: "across-quote-1",
+    crossSwapType: "bridgeableToBridgeable",
+    inputAmount: "100000000",
+    expectedOutputAmount: "99732839",
+    minOutputAmount: "99732839",
+    expectedFillTime: 1,
+    inputToken: { symbol: "USDC", address: BASE_USDC, decimals: 6, chainId: 8453 },
+    outputToken: { symbol: "USDC", address: ARB_USDC, decimals: 6, chainId: 42161 },
+    fees: {
+      total: {
+        amount: "267200",
+        details: {
+          app: {
+            amount: "249956",
+            amountUsd: "0.24986",
+            token: { symbol: "USDC", address: ARB_USDC, decimals: 6, chainId: 42161 }
+          }
+        }
+      }
+    },
+    approvalTxns: [{ chainId: 8453, to: BASE_USDC, data: "0x095ea7b30000" }],
+    swapTx: {
+      chainId: 8453,
+      to: "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
+      data: `0xabcdef1234${EVM_FEE_RECEIVER.slice(2).toLowerCase()}0000`,
+      value: "0"
+    },
+    ...overrides
+  };
+}
+
+function paraswapPriceMock(overrides = {}) {
+  return {
+    priceRoute: {
+      network: 8453,
+      srcToken: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      srcDecimals: 18,
+      srcAmount: "10000000000000000",
+      destToken: BASE_USDC,
+      destDecimals: 6,
+      destAmount: "25000000",
+      destAmountAfterFee: "24937500",
+      srcUSD: "25.00",
+      destUSD: "24.94",
+      gasCost: "180000",
+      gasCostUSD: "0.002",
+      side: "SELL",
+      version: "6.2",
+      contractAddress: "0x6a000f20005980200259b80c5102003040001068",
+      tokenTransferProxy: "0x6a000f20005980200259b80c5102003040001068",
+      partner: "moni",
+      partnerFee: 0.25,
+      ...overrides
+    }
+  };
+}
+
+function mayanQuoteMock(overrides = {}) {
+  return {
+    quotes: [
+      {
+        type: "SWIFT",
+        swiftVersion: "V2",
+        quoteId: "0xmayanquote123",
+        effectiveAmountIn: 100,
+        effectiveAmountIn64: "100000000",
+        expectedAmountOut: 99.696845,
+        expectedAmountOutBaseUnits: "99696845",
+        minAmountOut: 99.696845,
+        minAmountOutBaseUnits: "99696845",
+        referrerBps: 25,
+        referrerFeeUsd: 0.25,
+        etaSeconds: 3,
+        deadline64: "1797309435",
+        swiftMayanContract: "mayan34VedncxdK2XobtvWFDXQASUTBXhUVzt2kKgny",
+        toTokenPrice: 1.0,
+        fromToken: { symbol: "USDC", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", decimals: 6 },
+        toToken: { symbol: "USDC", contract: BASE_USDC, decimals: 6 },
+        ...overrides
+      }
+    ]
+  };
+}
+
+test("v2.2 fee verifiers fail closed on Across, ParaSwap/Velora v6.2, and Mayan Swift v2", () => {
+  // Across
+  assert.equal(verifyAcrossFee(acrossMock()).ok, true);
+  assert.equal(verifyAcrossFee(acrossMock({ fees: { total: { details: {} } } })).ok, false);
+  assert.equal(verifyAcrossFee(acrossMock({ fees: { total: { details: { app: { amount: "0" } } } } })).ok, false);
+  assert.equal(verifyAcrossFee(acrossMock({ swapTx: { to: "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64", data: "0x" } })).ok, false);
+
+  // ParaSwap
+  const validPr = paraswapPriceMock().priceRoute;
+  assert.equal(verifyParaswapFee(validPr).ok, true);
+  assert.equal(verifyParaswapFee({ ...validPr, partnerFee: 0 }).ok, false);
+  assert.equal(verifyParaswapFee({ ...validPr, partner: "other" }).ok, false);
+  assert.equal(verifyParaswapFee(validPr, { to: "0x6a000f20005980200259b80c5102003040001068", data: `0x1234${EVM_FEE_RECEIVER.slice(2).toLowerCase()}` }).ok, true);
+  assert.equal(verifyParaswapFee(validPr, { to: "0x6a000f20005980200259b80c5102003040001068", data: "0x1234deadbeef" }).ok, false);
+
+  // Mayan
+  assert.equal(verifyMayanFee(mayanQuoteMock()).ok, true);
+  assert.equal(verifyMayanFee(mayanQuoteMock({ referrerBps: 0 })).ok, false);
+  assert.equal(verifyMayanFee(mayanQuoteMock({ type: "WH" })).ok, false);
+  assert.equal(verifyMayanFee({ quotes: [] }).ok, false);
+});
+
+test("Across Protocol bridge quote injects appFee=0.0025 + appFeeRecipient and fails closed", async (t) => {
+  let seenUrl = "";
+  withFetch(t, async (url) => {
+    seenUrl = url;
+    return json(acrossMock());
+  });
+  const { response, body } = await callJson("/api/bridge/quote?provider=across&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.protocol, "across");
+  assert.equal(body.fee.bps, ACROSS_FEE_BPS);
+  assert.equal(body.fee.receiver, EVM_FEE_RECEIVER);
+  assert.equal(body.fee.verified, true);
+  assert.equal(body.amountOutRaw, "99732839");
+  assert.ok(body.swapTx.data.startsWith("0x"));
+  const parsed = new URL(seenUrl);
+  assert.equal(parsed.searchParams.get("appFee"), "0.0025");
+  assert.equal(parsed.searchParams.get("appFeeRecipient"), EVM_FEE_RECEIVER);
+  assert.equal(parsed.searchParams.get("tradeType"), "exactInput");
+
+  // Native ETH resolves to 0x0000... for Across
+  await callJson("/api/bridge/quote?provider=across&originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.05");
+  assert.equal(new URL(seenUrl).searchParams.get("inputToken"), "0x0000000000000000000000000000000000000000");
+
+  // Fail-closed when fees.total.details.app is missing
+  withFetch(t, async () => json(acrossMock({ fees: { total: { details: {} } } })));
+  const bad = await callJson("/api/bridge/quote?provider=across&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(bad.response.status, 502);
+  assert.equal(bad.body.error.code, "FEE_NOT_APPLIED");
+});
+
+test("ParaSwap / Velora Augustus v6.2 quote, build (isDirectFeeTransfer=true), fail-closed, and /api/swap/compare", async (t) => {
+  let seenPriceUrl = "";
+  let seenTxBody = null;
+  withFetch(t, async (url, init) => {
+    if (url.startsWith("https://api.paraswap.io/prices")) {
+      seenPriceUrl = url;
+      return json(paraswapPriceMock());
+    }
+    if (url.startsWith("https://api.paraswap.io/transactions/8453")) {
+      seenTxBody = JSON.parse(init.body);
+      return json({
+        from: EVM_SENDER,
+        to: "0x6a000f20005980200259b80c5102003040001068",
+        value: "10000000000000000",
+        data: `0xabcdef${EVM_FEE_RECEIVER.slice(2).toLowerCase()}9999`,
+        chainId: 8453
+      });
+    }
+    if (url.startsWith("https://aggregator-api.kyberswap.com/base/api/v1/routes")) {
+      return json({
+        code: 0,
+        data: {
+          routerAddress: "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
+          routeSummary: {
+            tokenIn: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+            tokenOut: BASE_USDC,
+            amountIn: "10000000000000000",
+            amountOut: "24900000",
+            amountInUsd: "25.00",
+            amountOutUsd: "24.90",
+            extraFee: { feeAmount: "20", feeReceiver: EVM_FEE_RECEIVER, isInBps: true, chargeFeeBy: "currency_in" }
+          }
+        }
+      });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const q = await callJson("/api/quote?provider=paraswap&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01");
+  assert.equal(q.response.status, 200, JSON.stringify(q.body));
+  assert.equal(q.body.protocol, "paraswap");
+  assert.equal(q.body.amountOutRaw, "24937500");
+  assert.equal(q.body.fee.bps, PARASWAP_FEE_BPS);
+  assert.equal(q.body.fee.isDirectFeeTransfer, true);
+  assert.equal(q.body.fee.verified, true);
+  const pu = new URL(seenPriceUrl);
+  assert.equal(pu.searchParams.get("version"), "6.2");
+  assert.equal(pu.searchParams.get("partner"), "moni");
+  assert.equal(pu.searchParams.get("partnerAddress"), EVM_FEE_RECEIVER);
+  assert.equal(pu.searchParams.get("partnerFeeBps"), "25");
+  assert.equal(pu.searchParams.get("isDirectFeeTransfer"), "true");
+
+  // Build with provider=paraswap
+  const b = await callJson("/api/build", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chain: "base", provider: "paraswap", priceRoute: q.body.priceRoute, sender: EVM_SENDER })
+  });
+  assert.equal(b.response.status, 200, JSON.stringify(b.body));
+  assert.equal(b.body.protocol, "paraswap");
+  assert.equal(b.body.feeDisclosed.isDirectFeeTransfer, true);
+  assert.equal(seenTxBody.isDirectFeeTransfer, true);
+  assert.equal(seenTxBody.partnerFeeBps, 25);
+  assert.equal(seenTxBody.partnerAddress, EVM_FEE_RECEIVER);
+
+  // Compare KyberSwap (24900000) vs ParaSwap (24937500) -> ParaSwap wins
+  const cmp = await callJson("/api/swap/compare?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01");
+  assert.equal(cmp.response.status, 200, JSON.stringify(cmp.body));
+  assert.equal(cmp.body.bestProvider, "paraswap");
+  assert.equal(cmp.body.bestAmountOutRaw, "24937500");
+  assert.equal(cmp.body.comparison.bothQuoted, true);
+
+  // Fail-closed when partnerFee is stripped
+  withFetch(t, async () => json(paraswapPriceMock({ partnerFee: 0 })));
+  const bad = await callJson("/api/quote?provider=paraswap&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01");
+  assert.equal(bad.response.status, 502);
+  assert.equal(bad.body.error.code, "FEE_NOT_APPLIED");
+});
+
+test("Mayan Finance Swift v2 quote injects referrer/referrerEvm/referrerBps=25 and participates in Solana->EVM bridgeCompare", async (t) => {
+  let seenMayanUrl = "";
+  withFetch(t, async (url) => {
+    if (url.startsWith("https://price-api.mayan.finance/v3/quote")) {
+      seenMayanUrl = url;
+      return json(mayanQuoteMock({ expectedAmountOutBaseUnits: "99800000", expectedAmountOut: 99.8 }));
+    }
+    if (url.startsWith("https://api.relay.link/quote")) {
+      return json({
+        steps: [{ id: "deposit", items: [{ data: { to: "0x0" } }] }],
+        fees: { app: { amount: "250000", amountFormatted: "0.25", amountUsd: "0.25" } },
+        details: { currencyIn: { amount: "100000000", amountFormatted: "100" }, currencyOut: { amount: "99700000", amountFormatted: "99.7" } }
+      });
+    }
+    if (url.startsWith("https://dln.debridge.finance/v1.0/dln/order")) {
+      return json({
+        estimation: {
+          srcChainTokenIn: { symbol: "USDC", decimals: 6, amount: "100000000" },
+          dstChainTokenOut: { symbol: "USDC", decimals: 6, amount: "99650000" },
+          costsDetails: [{ type: "AffiliateFee", payload: { feeBps: "25", feeAmount: "250000" } }]
+        }
+      });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const q = await callJson("/api/bridge/quote?provider=mayan&originChain=solana&destinationChain=base&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(q.response.status, 200, JSON.stringify(q.body));
+  assert.equal(q.body.protocol, "mayan");
+  assert.equal(q.body.swiftVersion, "V2");
+  assert.equal(q.body.fee.bps, MAYAN_FEE_BPS);
+  assert.equal(q.body.fee.referrer, SOL_FEE_RECEIVER);
+  assert.equal(q.body.fee.referrerEvm, EVM_FEE_RECEIVER);
+  assert.equal(q.body.fee.verified, true);
+  const mu = new URL(seenMayanUrl);
+  assert.equal(mu.searchParams.get("sdkVersion"), "13_0_0");
+  assert.equal(mu.searchParams.get("swift"), "true");
+  assert.equal(mu.searchParams.get("referrer"), SOL_FEE_RECEIVER);
+  assert.equal(mu.searchParams.get("referrerEvm"), EVM_FEE_RECEIVER);
+  assert.equal(mu.searchParams.get("referrerBps"), "25");
+
+  // Solana -> Base bridgeCompare includes Mayan Swift v2 and picks highest amountOutRaw (99800000)
+  const cmp = await callJson("/api/bridge/compare?originChain=solana&destinationChain=base&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(cmp.response.status, 200, JSON.stringify(cmp.body));
+  assert.equal(cmp.body.bestProvider, "mayan");
+  assert.equal(cmp.body.bestAmountOutRaw, "99800000");
+  assert.deepEqual(cmp.body.comparison.providersQuoted, ["relay", "debridge", "mayan"]);
+
+  // Fail-closed when referrerBps is 0
+  withFetch(t, async () => json(mayanQuoteMock({ referrerBps: 0 })));
+  const bad = await callJson("/api/bridge/quote?provider=mayan&originChain=solana&destinationChain=base&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(bad.response.status, 502);
+  assert.equal(bad.body.error.code, "FEE_NOT_APPLIED");
+});
+
+test("EVM bridgeCompare runs 3 providers (Relay + deBridge + Across) and picks strictly highest amountOutRaw", async (t) => {
+  withFetch(t, async (url) => {
+    if (url.startsWith("https://api.relay.link/quote")) {
+      return json({
+        steps: [{ id: "deposit", items: [{ data: { to: "0x0" } }] }],
+        fees: { app: { amount: "250000", amountFormatted: "0.25", amountUsd: "0.25" } },
+        details: { currencyIn: { amount: "100000000", amountFormatted: "100" }, currencyOut: { amount: "99600000", amountFormatted: "99.6" } }
+      });
+    }
+    if (url.startsWith("https://dln.debridge.finance/v1.0/dln/order")) {
+      return json({
+        estimation: {
+          srcChainTokenIn: { symbol: "USDC", decimals: 6, amount: "100000000" },
+          dstChainTokenOut: { symbol: "USDC", decimals: 6, amount: "99650000" },
+          costsDetails: [{ type: "AffiliateFee", payload: { feeBps: "25", feeAmount: "250000" } }]
+        }
+      });
+    }
+    if (url.startsWith("https://app.across.to/api/swap/approval")) {
+      return json(acrossMock({ expectedOutputAmount: "99732839" }));
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+  const cmp = await callJson("/api/bridge/compare?originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(cmp.response.status, 200, JSON.stringify(cmp.body));
+  assert.equal(cmp.body.bestProvider, "across");
+  assert.equal(cmp.body.bestAmountOutRaw, "99732839");
+  assert.deepEqual(cmp.body.comparison.providersQuoted, ["relay", "debridge", "across"]);
+});
+
+test("LIVE: Across Protocol Base USDC→Arbitrum USDC echoes nonzero 25 bps appFee and swapTx.data", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/bridge/quote?provider=across&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "across");
+  assert.equal(body.fee.bps, 25);
+  assert.equal(body.fee.verified, true);
+  assert.ok(BigInt(body.fee.amount) > 0n);
+  assert.ok(BigInt(body.amountOutRaw) > 0n);
+  assert.ok(typeof body.swapTx.data === "string" && body.swapTx.data.startsWith("0x") && body.swapTx.data.length > 2);
+  console.log(`LIVE Across: ${body.amountIn} Base USDC -> ${body.amountOut} Arb USDC; appFee=${body.fee.amountFormatted} ${body.fee.currency} ($${body.fee.amountUsd}) fill=${body.timeEstimateSeconds}s swapTxTo=${body.swapTx.to}`);
+});
+
+test("LIVE: ParaSwap / Velora Augustus v6.2 Base ETH→USDC quote + build embeds direct fee receiver", { skip: SKIP_LIVE }, async () => {
+  const q = await callJson("/api/quote?provider=paraswap&chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01");
+  assert.equal(q.response.status, 200, JSON.stringify(q.body));
+  assert.equal(q.body.ok, true);
+  assert.equal(q.body.protocol, "paraswap");
+  assert.equal(q.body.fee.bps, 25);
+  assert.equal(q.body.fee.isDirectFeeTransfer, true);
+  assert.equal(q.body.fee.verified, true);
+  assert.ok(BigInt(q.body.amountOutRaw) > 0n);
+
+  const b = await callJson("/api/build", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chain: "base",
+      provider: "paraswap",
+      priceRoute: q.body.priceRoute,
+      sender: "0x000000000000000000000000000000000000dEaD"
+    })
+  });
+  assert.equal(b.response.status, 200, JSON.stringify(b.body));
+  assert.equal(b.body.ok, true);
+  assert.equal(b.body.protocol, "paraswap");
+  assert.ok(b.body.data.toLowerCase().includes(EVM_FEE_RECEIVER.slice(2).toLowerCase()));
+  console.log(`LIVE ParaSwap v${q.body.version}: ${q.body.amountIn} Base ETH -> ${q.body.amountOut} USDC (net); to=${b.body.to} calldata=${(b.body.data.length - 2) / 2}B directFeeEmbedded=true`);
+});
+
+test("LIVE: /api/swap/compare compares KyberSwap vs ParaSwap on Base ETH→USDC", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/swap/compare?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.comparison.bothQuoted, true);
+  assert.ok(["kyberswap", "paraswap"].includes(body.bestProvider));
+  assert.equal(body.providers.kyberswap.fee.verified, true);
+  assert.equal(body.providers.paraswap.fee.verified, true);
+  console.log(`LIVE swap compare (0.01 Base ETH->USDC): winner=${body.bestProvider} out=${body.bestAmountOut} kyber=${body.providers.kyberswap.amountOut} paraswap=${body.providers.paraswap.amountOut} spreadBps=${body.comparison.spreadBps}`);
+});
+
+test("LIVE: Mayan Finance Swift v2 Solana USDC→Base USDC echoes referrerBps=25", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/bridge/quote?provider=mayan&originChain=solana&destinationChain=base&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "mayan");
+  assert.equal(body.swiftVersion, "V2");
+  assert.equal(body.fee.bps, 25);
+  assert.equal(body.fee.verified, true);
+  assert.ok(BigInt(body.amountOutRaw) > 0n);
+  console.log(`LIVE Mayan Swift v2: ${body.amountIn} Solana USDC -> ${body.amountOut} Base USDC; referrerBps=${body.fee.bps} eta=${body.timeEstimateSeconds}s quoteId=${body.quoteId}`);
+});
+
+test("LIVE: /api/bridge/compare on Solana USDC→Base USDC includes Mayan Swift v2", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/bridge/compare?originChain=solana&destinationChain=base&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.providers.mayan.ok, true);
+  assert.equal(body.providers.mayan.fee.verified, true);
+  assert.ok(body.comparison.providersQuoted.includes("mayan"));
+  console.log(`LIVE bridge compare (100 Sol USDC->Base USDC): winner=${body.bestProvider} out=${body.bestAmountOut} quoted=${body.comparison.providersQuoted.join(",")} spreadBps=${body.comparison.spreadBps}`);
 });

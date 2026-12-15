@@ -1,17 +1,19 @@
 {
   "name": "agentroute",
-  "version": "2.1.0",
-  "builtAt": "2026-12-15T03:24:24.407Z",
+  "version": "2.2.0",
+  "builtAt": "2026-12-15T04:40:24.889Z",
   "file": "dist/worker.mjs",
-  "bytes": 195421,
-  "kb": 190.8,
-  "sha256": "1ee1e93817c4496ca39e77f2c0939ff40921003cf25cba90a27bf9bc3c6b96f3",
+  "bytes": 234371,
+  "kb": 228.9,
+  "sha256": "4ec47799218d8d863ab97ef1b69faee869add306c4141c81d762561effcd8d85",
   "exportsFetch": true,
   "zeroRuntimeDependencies": true,
   "endpoints": [
     "GET /api/health",
     "GET /api/chains",
     "GET /api/quote",
+    "GET /api/swap/compare",
+    "POST /api/swap/compare",
     "POST /api/build",
     "GET /api/bridge/chains",
     "GET /api/bridge/quote",
@@ -45,9 +47,9 @@
   ],
   "mcpTools": 8,
   "sourceBytes": {
-    "worker": 105349,
+    "worker": 138219,
     "page": 50060,
-    "openapi": 33359,
-    "server": 548
+    "openapi": 38918,
+    "server": 547
   }
 }

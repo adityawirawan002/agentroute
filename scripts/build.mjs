@@ -97,6 +97,8 @@ const build = {
     "GET /api/health",
     "GET /api/chains",
     "GET /api/quote",
+    "GET /api/swap/compare",
+    "POST /api/swap/compare",
     "POST /api/build",
     "GET /api/bridge/chains",
     "GET /api/bridge/quote",

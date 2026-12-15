@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /**
- * AgentRoute v2.0.0 — Zero-dependency MCP stdio bridge & CLI.
+ * AgentRoute v2.2.0 — Zero-dependency MCP stdio bridge & CLI.
  *
  * Connects any stdio MCP client (Claude Desktop, Cursor, Windsurf, Cline, Codex)
- * directly to the live AgentRoute Streamable HTTP MCP server with 7 free tools:
+ * directly to the live AgentRoute Streamable HTTP MCP server with 8 free tools:
  *   - list_supported_chains
  *   - get_swap_quote
  *   - build_swap_transaction
  *   - get_solana_safety_swap_link
  *   - list_bridge_chains
  *   - get_cross_chain_bridge_quote
+ *   - compare_bridge_quotes
  *   - get_mev_protected_quote
  */
 import dns from "node:dns";
@@ -27,7 +28,7 @@ if (typeof net.setDefaultAutoSelectFamilyAttemptTimeout === "function") {
   if (current < 5000) net.setDefaultAutoSelectFamilyAttemptTimeout(5000);
 }
 
-export const VERSION = "2.1.0";
+export const VERSION = "2.2.0";
 export const DEFAULT_ENDPOINT = "https://route.monis.dpdns.org/mcp";
 export const DEFAULT_TIMEOUT_MS = 20000;
 
