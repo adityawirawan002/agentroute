@@ -27,7 +27,7 @@ if (typeof net.setDefaultAutoSelectFamilyAttemptTimeout === "function") {
   if (current < 5000) net.setDefaultAutoSelectFamilyAttemptTimeout(5000);
 }
 
-export const VERSION = "2.0.0";
+export const VERSION = "2.1.0";
 export const DEFAULT_ENDPOINT = "https://route.monis.dpdns.org/mcp";
 export const DEFAULT_TIMEOUT_MS = 20000;
 

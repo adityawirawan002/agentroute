@@ -1,9 +1,9 @@
 /**
- * AgentRoute v2.0.0 — 59-chain permissionless cross-chain bridge, DEX aggregator,
- * MEV-protected intent API, and free 7-tool MCP server.
+ * AgentRoute v2.1.0 — 59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN),
+ * DEX aggregator, MEV-protected intent API, and free 8-tool MCP server.
  *
  * Zero runtime dependencies. Zero custody. Zero signing.
- * - Cross-chain bridge & swap (59 chains): Relay.link with transparent 25 bps appFee.
+ * - Cross-chain bridge & swap (59 chains): Relay.link (25 bps appFee) + deBridge DLN (25 bps AffiliateFee) with best-rate comparison.
  * - MEV-protected intents (Ethereum, Base, Arbitrum, Gnosis): CoW Swap with transparent 25 bps partnerFee.
  * - Single-chain EVM swaps (6 chains): KyberSwap with transparent 20 bps fee.
  * - Solana swaps: Jupiter Ultra V2 with 50 bps referral fee (40 bps net after Jupiter's share).
@@ -12,13 +12,16 @@
  * Generated bundle: dist/worker.mjs (see scripts/build.mjs).
  */
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const SERVICE = "agentroute";
-const USER_AGENT = "AgentRoute/2.0 (+https://route.monis.dpdns.org)";
+const USER_AGENT = "AgentRoute/2.1 (+https://route.monis.dpdns.org)";
 
 const EVM_FEE_BPS = 20;
 const EVM_FEE_RECEIVER = "0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C";
+const SOL_FEE_RECEIVER = "AWLoj1kvKdq5BGWVa4BVhUyyp7RUpwYDBS6sfUdHa8DA";
 const RELAY_FEE_BPS = 25;
+const DEBRIDGE_FEE_BPS = 25;
+const DEBRIDGE_FEE_PERCENT = "0.25";
 const COW_FEE_BPS = 25;
 const JUP_REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV";
 const JUP_REFERRAL_FEE_BPS = 50;
@@ -27,6 +30,7 @@ const JUP_NET_FEE_BPS = 40;
 const KYBER_BASE = "https://aggregator-api.kyberswap.com";
 const JUP_BASE = "https://api.jup.ag/swap/v2";
 const RELAY_BASE = "https://api.relay.link";
+const DEBRIDGE_BASE = "https://dln.debridge.finance/v1.0/dln/order";
 const COW_BASE = "https://api.cow.fi";
 const COW_SETTLEMENT = "0x9008D19f58AAbD9eD0D60971565AA8510560ab41";
 const COW_VAULT_RELAYER = "0xC92E8bdf79f0507f65a392b0ab4667716BFE0110";
@@ -262,6 +266,22 @@ const RELAY_CHAIN_BY_ID = new Map(
   Object.values(RELAY_KNOWN_CHAINS).map((c) => [c.id, c])
 );
 
+const DEBRIDGE_CHAIN_ID_MAP = new Map([
+  [1, 1],
+  [10, 10],
+  [56, 56],
+  [137, 137],
+  [8453, 8453],
+  [42161, 42161],
+  [43114, 43114],
+  [59144, 59144],
+  [792703809, 7565164],
+  [7565164, 7565164],
+  [999, 100000022],
+  [143, 100000030],
+  [25, 100000019]
+]);
+
 const CHAIN_KEYS = Object.keys(CHAINS);
 const TOOL_NAMES = new Set([
   "list_supported_chains",
@@ -270,6 +290,7 @@ const TOOL_NAMES = new Set([
   "get_solana_safety_swap_link",
   "list_bridge_chains",
   "get_cross_chain_bridge_quote",
+  "compare_bridge_quotes",
   "get_mev_protected_quote"
 ]);
 
@@ -548,6 +569,27 @@ function verifyRelayFee(body) {
     expected: { bps: RELAY_FEE_BPS, recipient: EVM_FEE_RECEIVER, nonzeroAppFee: true },
     observed: appFee ? { amount: rawAmount, amountFormatted: appFee.amountFormatted || null, amountUsd: appFee.amountUsd || null } : null,
     checks: { appFeePresent: Boolean(appFee), amountNonzero: amountValid, hasSteps }
+  };
+}
+
+function verifyDebridgeFee(body, expectedRecipient = EVM_FEE_RECEIVER) {
+  const est = body && body.estimation ? body.estimation : null;
+  const costs = est && Array.isArray(est.costsDetails) ? est.costsDetails : [];
+  const aff = costs.find((c) => c && c.type === "AffiliateFee") || null;
+  const payload = aff && aff.payload ? aff.payload : null;
+  const rawBps = payload && payload.feeBps !== undefined ? Number(payload.feeBps) : NaN;
+  const rawAmount = payload && payload.feeAmount !== undefined && payload.feeAmount !== null ? String(payload.feeAmount) : null;
+  let amountValid = false;
+  if (rawAmount && /^\d+$/.test(rawAmount)) {
+    amountValid = BigInt(rawAmount) > 0n;
+  }
+  const bpsOk = rawBps === DEBRIDGE_FEE_BPS;
+  const hasOut = Boolean(est && est.dstChainTokenOut && est.dstChainTokenOut.amount && /^\d+$/.test(String(est.dstChainTokenOut.amount)));
+  return {
+    ok: Boolean(aff) && bpsOk && amountValid && hasOut,
+    expected: { bps: DEBRIDGE_FEE_BPS, recipient: expectedRecipient, nonzeroAffiliateFee: true },
+    observed: payload ? { feeBps: payload.feeBps, feeAmount: rawAmount } : null,
+    checks: { affiliateFeePresent: Boolean(aff), bpsOk, amountNonzero: amountValid, hasOut }
   };
 }
 
@@ -1041,6 +1083,21 @@ function resolveRelayCurrency(chainInfo, value, decimalsOverride, label) {
 }
 
 async function bridgeQuote(args) {
+  const provider = String(args.provider || "relay").trim().toLowerCase();
+  if (provider === "debridge" || provider === "dln") {
+    return debridgeQuote(args);
+  }
+  if (provider === "auto" || provider === "best") {
+    const cmp = await bridgeCompare(args);
+    return { ...cmp.winner, comparison: cmp.comparison, providers: cmp.providers };
+  }
+  if (provider !== "relay") {
+    throw new ApiError(400, "INVALID_PROVIDER", `Unsupported bridge provider "${args.provider}". Use relay, debridge, or auto.`);
+  }
+  return relayBridgeQuote(args);
+}
+
+async function relayBridgeQuote(args) {
   const originChain = await resolveRelayChain(args.originChain ?? args.originChainId, "originChain");
   const destinationChain = await resolveRelayChain(args.destinationChain ?? args.destinationChainId, "destinationChain");
   const originCurrency = resolveRelayCurrency(originChain, args.originCurrency, args.originDecimals, "originCurrency");
@@ -1145,6 +1202,174 @@ async function bridgeQuote(args) {
     userPlaceholderUsed,
     note: "Unsigned executable bridge/swap steps. Sign and submit with your own wallet. AgentRoute never holds keys or funds.",
     upstream: "relay"
+  };
+}
+
+function toDebridgeChainId(chainInfo) {
+  const mapped = DEBRIDGE_CHAIN_ID_MAP.get(chainInfo.id);
+  if (!mapped) {
+    throw new ApiError(400, "DEBRIDGE_UNSUPPORTED_CHAIN", `deBridge DLN does not support chain "${chainInfo.key}" (id ${chainInfo.id}). Use provider=relay for 59-chain coverage.`);
+  }
+  return mapped;
+}
+
+async function debridgeQuote(args) {
+  const originChain = await resolveRelayChain(args.originChain ?? args.originChainId, "originChain");
+  const destinationChain = await resolveRelayChain(args.destinationChain ?? args.destinationChainId, "destinationChain");
+  const originCurrency = resolveRelayCurrency(originChain, args.originCurrency, args.originDecimals, "originCurrency");
+  const destinationCurrency = resolveRelayCurrency(destinationChain, args.destinationCurrency, args.destinationDecimals, "destinationCurrency");
+
+  if (originChain.id === destinationChain.id && originCurrency.address.toLowerCase() === destinationCurrency.address.toLowerCase()) {
+    throw new ApiError(400, "SAME_TOKEN", "origin and destination chain/currency must differ.");
+  }
+  if (originChain.id === destinationChain.id) {
+    throw new ApiError(400, "SAME_CHAIN", "deBridge DLN is cross-chain only. Use /api/quote or provider=relay for same-chain swaps.");
+  }
+
+  const srcChainId = toDebridgeChainId(originChain);
+  const dstChainId = toDebridgeChainId(destinationChain);
+  const rawInput = normalizeRawAmount(args.amountRaw ?? args.amountInRaw);
+  const amountRaw = rawInput ?? parseAmount(args.amount ?? args.amountIn, originCurrency.decimals);
+
+  let user = args.user ? String(args.user).trim() : null;
+  let recipient = args.recipient ? String(args.recipient).trim() : null;
+  if (user) {
+    if (originChain.vmType === "evm" && !isEvmAddress(user)) {
+      throw new ApiError(400, "INVALID_USER", "user must be a 0x-prefixed EVM address for EVM origin chains.");
+    }
+    if (originChain.vmType === "svm" && !isSolanaAddress(user)) {
+      throw new ApiError(400, "INVALID_USER", "user must be a base58 Solana address for Solana origin.");
+    }
+  }
+  if (recipient) {
+    if (destinationChain.vmType === "evm" && !isEvmAddress(recipient)) {
+      throw new ApiError(400, "INVALID_RECIPIENT", "recipient must be a 0x-prefixed EVM address for EVM destination chains.");
+    }
+    if (destinationChain.vmType === "svm" && !isSolanaAddress(recipient)) {
+      throw new ApiError(400, "INVALID_RECIPIENT", "recipient must be a base58 Solana address for Solana destination.");
+    }
+  }
+  if (!recipient && user && originChain.vmType === destinationChain.vmType) {
+    recipient = user;
+  }
+
+  const affiliateRecipient = originChain.vmType === "svm" ? SOL_FEE_RECEIVER : EVM_FEE_RECEIVER;
+  const canBuildTx = Boolean(user && recipient);
+  const endpoint = canBuildTx ? `${DEBRIDGE_BASE}/create-tx` : `${DEBRIDGE_BASE}/quote`;
+  const qs = new URLSearchParams({
+    srcChainId: String(srcChainId),
+    srcChainTokenIn: originCurrency.address,
+    srcChainTokenInAmount: amountRaw,
+    dstChainId: String(dstChainId),
+    dstChainTokenOut: destinationCurrency.address,
+    prependOperatingExpenses: "false",
+    affiliateFeePercent: DEBRIDGE_FEE_PERCENT,
+    affiliateFeeRecipient: affiliateRecipient
+  });
+  if (canBuildTx) {
+    qs.set("dstChainTokenOutAmount", "auto");
+    qs.set("dstChainTokenOutRecipient", recipient);
+    qs.set("srcChainOrderAuthorityAddress", user);
+    qs.set("dstChainOrderAuthorityAddress", recipient);
+  }
+
+  const body = await upstreamJson(`${endpoint}?${qs.toString()}`, { method: "GET" }, "deBridge DLN quote");
+  const feeCheck = verifyDebridgeFee(body, affiliateRecipient);
+  if (!feeCheck.ok) {
+    throw new ApiError(502, "FEE_NOT_APPLIED", "deBridge DLN did not echo the configured 25 bps AffiliateFee. Refusing to return an unmonetized bridge route.", { fee: feeCheck });
+  }
+
+  const est = body.estimation;
+  const cin = est.srcChainTokenIn || {};
+  const cout = est.dstChainTokenOut || {};
+  const outDecimals = Number.isInteger(cout.decimals) ? cout.decimals : destinationCurrency.decimals;
+  const inDecimals = Number.isInteger(cin.decimals) ? cin.decimals : originCurrency.decimals;
+  const affAmount = feeCheck.observed.feeAmount;
+
+  return {
+    ok: true,
+    protocol: "debridge",
+    operation: "bridge",
+    orderId: body.orderId || null,
+    originChain: originChain.key,
+    originChainId: originChain.id,
+    debridgeSrcChainId: srcChainId,
+    destinationChain: destinationChain.key,
+    destinationChainId: destinationChain.id,
+    debridgeDstChainId: dstChainId,
+    currencyIn: { symbol: cin.symbol || originCurrency.symbol, address: cin.address || originCurrency.address, decimals: inDecimals },
+    currencyOut: { symbol: cout.symbol || destinationCurrency.symbol, address: cout.address || destinationCurrency.address, decimals: outDecimals },
+    amountIn: formatUnits(cin.amount || amountRaw, inDecimals),
+    amountInRaw: String(cin.amount || amountRaw),
+    amountInUsd: cin.approximateUsdValue !== undefined ? String(cin.approximateUsdValue) : null,
+    amountOut: formatUnits(cout.amount, outDecimals),
+    amountOutRaw: String(cout.amount),
+    amountOutUsd: cout.approximateUsdValue !== undefined ? String(cout.approximateUsdValue) : null,
+    timeEstimateSeconds: body.order && body.order.approximateFulfillmentDelay !== undefined ? body.order.approximateFulfillmentDelay : null,
+    fixFee: body.fixFee || null,
+    fee: {
+      bps: DEBRIDGE_FEE_BPS,
+      percent: "0.25%",
+      receiver: affiliateRecipient,
+      amount: affAmount,
+      amountFormatted: formatUnits(affAmount, inDecimals),
+      currency: cin.symbol || originCurrency.symbol,
+      verified: true,
+      disclosure: "0.25% (25 bps) cross-chain bridge affiliate fee paid on-chain via deBridge DLN to the public receiver. Quotes and MCP calls are free."
+    },
+    tx: body.tx || null,
+    userPlaceholderUsed: !canBuildTx,
+    note: canBuildTx
+      ? "Unsigned executable deBridge DLN transaction. Sign and submit with your own wallet. AgentRoute never holds keys or funds."
+      : "Read-only deBridge DLN quote. Pass user and recipient addresses to receive unsigned executable calldata.",
+    upstream: "debridge"
+  };
+}
+
+async function bridgeCompare(args) {
+  const [relayRes, debridgeRes] = await Promise.allSettled([relayBridgeQuote(args), debridgeQuote(args)]);
+  const relayOk = relayRes.status === "fulfilled" ? relayRes.value : null;
+  const debridgeOk = debridgeRes.status === "fulfilled" ? debridgeRes.value : null;
+
+  if (!relayOk && !debridgeOk) {
+    throw relayRes.reason instanceof ApiError ? relayRes.reason : debridgeRes.reason;
+  }
+
+  let winner = relayOk || debridgeOk;
+  let spreadBps = null;
+  if (relayOk && debridgeOk) {
+    const rOut = BigInt(relayOk.amountOutRaw || "0");
+    const dOut = BigInt(debridgeOk.amountOutRaw || "0");
+    winner = dOut > rOut ? debridgeOk : relayOk;
+    const hi = dOut > rOut ? dOut : rOut;
+    const lo = dOut > rOut ? rOut : dOut;
+    if (lo > 0n) {
+      spreadBps = Number(((hi - lo) * 10000n) / lo);
+    }
+  }
+
+  const formatErr = (res) =>
+    res.status === "rejected"
+      ? { ok: false, code: res.reason instanceof ApiError ? res.reason.code : "UPSTREAM_ERROR", message: String(res.reason && res.reason.message ? res.reason.message : res.reason) }
+      : null;
+
+  return {
+    ok: true,
+    bestProvider: winner.protocol,
+    bestAmountOut: winner.amountOut,
+    bestAmountOutRaw: winner.amountOutRaw,
+    bestAmountOutUsd: winner.amountOutUsd,
+    winner,
+    providers: {
+      relay: relayOk || formatErr(relayRes),
+      debridge: debridgeOk || formatErr(debridgeRes)
+    },
+    comparison: {
+      bothQuoted: Boolean(relayOk && debridgeOk),
+      bestProvider: winner.protocol,
+      spreadBps,
+      feeBps: 25
+    }
   };
 }
 
@@ -1378,6 +1603,7 @@ function healthPayload() {
       evm: { provider: "KyberSwap Aggregator", base: KYBER_BASE, chains: ["base", "arbitrum", "ethereum", "optimism", "polygon", "bsc"] },
       solana: { provider: "Jupiter Ultra V2", base: JUP_BASE },
       bridge: { provider: "Relay.link", base: RELAY_BASE, chains: 59 },
+      debridge: { provider: "deBridge DLN", base: DEBRIDGE_BASE, chains: 12 },
       mev: { provider: "CoW Swap", base: COW_BASE, chains: COW_CHAIN_KEYS }
     },
     fees: {
@@ -1394,6 +1620,14 @@ function healthPayload() {
         type: "appFees",
         receiver: EVM_FEE_RECEIVER,
         chains: 59
+      },
+      debridge: {
+        bps: DEBRIDGE_FEE_BPS,
+        percent: "0.25%",
+        type: "AffiliateFee",
+        evmReceiver: EVM_FEE_RECEIVER,
+        solanaReceiver: SOL_FEE_RECEIVER,
+        chains: 12
       },
       mev: {
         bps: COW_FEE_BPS,
@@ -1445,6 +1679,14 @@ function feesPayload() {
       chainCount: 59,
       directoryEndpoint: "/api/bridge/chains"
     },
+    debridge: {
+      bps: DEBRIDGE_FEE_BPS,
+      percent: "0.25%",
+      chargedBy: "deBridge DLN AffiliateFee on-chain",
+      evmReceiver: EVM_FEE_RECEIVER,
+      solanaReceiver: SOL_FEE_RECEIVER,
+      compareEndpoint: "/api/bridge/compare"
+    },
     mev: {
       bps: COW_FEE_BPS,
       percent: "0.25%",
@@ -1472,10 +1714,11 @@ function feesPayload() {
 function llmsTxt(origin) {
   return `# AgentRoute v${VERSION}
 
-> 59-chain permissionless cross-chain bridge, DEX aggregator, MEV-protected intent API, and free 7-tool MCP server. No API key, no signup, no KYC, no x402 wall, no custody.
+> 59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN), DEX aggregator, MEV-protected intent API, and free 8-tool MCP server. No API key, no signup, no KYC, no x402 wall, no custody.
 
-AgentRoute unifies four live permissionless DeFi rails behind one free REST API and MCP server:
+AgentRoute unifies five live permissionless DeFi rails behind one free REST API and MCP server:
 - Cross-chain bridge & swap (59 chains): Relay.link (25 bps appFee)
+- Fast intent cross-chain bridge (EVM + Solana): deBridge DLN (25 bps AffiliateFee)
 - MEV-protected gasless intents (Ethereum, Base, Arbitrum, Gnosis): CoW Swap (25 bps partnerFee)
 - Single-chain EVM swaps (Base, Arbitrum, Ethereum, Optimism, Polygon, BSC): KyberSwap (20 bps)
 - Solana swaps: Jupiter Ultra V2 (50 bps referral / 40 bps net)
@@ -1491,7 +1734,8 @@ ${origin}
 - GET /api/quote?chain=base&tokenIn=ETH&tokenOut=USDC&amountIn=0.01 — single-chain quote across 7 chains.
 - POST /api/build — unsigned EVM calldata or unsigned base64 Solana transaction.
 - GET /api/bridge/chains — live cached 59-chain Relay.link bridge & swap directory.
-- GET|POST /api/bridge/quote — 59-chain cross-chain bridge & swap quote with executable steps (25 bps Relay appFee).
+- GET|POST /api/bridge/quote — 59-chain cross-chain bridge & swap quote (provider=relay|debridge|auto, verified 25 bps fee).
+- GET|POST /api/bridge/compare — live head-to-head best-rate bridge quote comparison across Relay.link and deBridge DLN.
 - GET|POST /api/mev-quote — MEV-protected CoW Swap intent quote + EIP-712 order params (25 bps partnerFee).
 - GET /api/fees — machine-readable fee disclosure.
 - GET /openapi.json — OpenAPI 3.1 schema.
@@ -1502,11 +1746,11 @@ ${origin}
 - Endpoint: POST ${origin}/mcp
 - Protocol: JSON-RPC 2.0, MCP 2025-03-26, Streamable HTTP
 - Auth: none
-- Tools (7 free): list_supported_chains, get_swap_quote, build_swap_transaction, get_solana_safety_swap_link, list_bridge_chains, get_cross_chain_bridge_quote, get_mev_protected_quote
+- Tools (8 free): list_supported_chains, get_swap_quote, build_swap_transaction, get_solana_safety_swap_link, list_bridge_chains, get_cross_chain_bridge_quote, compare_bridge_quotes, get_mev_protected_quote
 
 ## Fees
 
-- Cross-chain bridge (59 chains): 25 bps (0.25%) via Relay.link appFees to ${EVM_FEE_RECEIVER}.
+- Cross-chain bridge (59 chains): 25 bps (0.25%) via Relay.link appFees to ${EVM_FEE_RECEIVER} or deBridge DLN AffiliateFee to ${EVM_FEE_RECEIVER} (EVM) / ${SOL_FEE_RECEIVER} (Solana).
 - MEV-protected intents (Ethereum, Base, Arbitrum, Gnosis): 25 bps (0.25%) via CoW Swap partnerFee to ${EVM_FEE_RECEIVER}.
 - Single-chain EVM (6 chains): 20 bps (0.20%) charged in input currency by KyberSwap to ${EVM_FEE_RECEIVER}.
 - Solana: 50 bps referral via Jupiter Ultra V2 to ${JUP_REFERRAL_ACCOUNT}; 40 bps net after Jupiter's share.
@@ -1608,7 +1852,7 @@ const TOOL_DEFS = [
   {
     name: "get_cross_chain_bridge_quote",
     title: "Get a 59-chain cross-chain bridge & swap quote",
-    description: "Get a live cross-chain bridge/swap quote and executable unsigned steps across 59 chains via Relay.link with a verified 25 bps appFee. Free.",
+    description: "Get a live cross-chain bridge/swap quote and executable unsigned steps across 59 chains via Relay.link, deBridge DLN, or auto best-rate selection (verified 25 bps fee). Free.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1622,6 +1866,29 @@ const TOOL_DEFS = [
         destinationDecimals: { type: "integer", minimum: 0, maximum: 36, description: "Optional decimals for custom destination token addresses." },
         user: { type: "string", description: "Optional sender wallet address. Omit for read-only quoting." },
         recipient: { type: "string", description: "Optional recipient address on destination chain." },
+        slippageBps: { type: "integer", minimum: 1, maximum: 5000, description: "Optional slippage tolerance in bps." },
+        provider: { type: "string", enum: ["relay", "debridge", "auto"], description: "Bridge provider: relay (59 chains, default), debridge (DLN fast intents), or auto (best output across both)." }
+      },
+      required: ["originChain", "destinationChain", "originCurrency", "destinationCurrency"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "compare_bridge_quotes",
+    title: "Compare Relay.link vs deBridge DLN bridge quotes",
+    description: "Fetch live cross-chain bridge quotes from both Relay.link and deBridge DLN in parallel, verify 25 bps fee compliance on both, and return the best-output winner. Free.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        originChain: { type: "string", description: "Origin chain key or numeric chainId (e.g. base, arbitrum, ethereum, solana)." },
+        destinationChain: { type: "string", description: "Destination chain key or numeric chainId (e.g. arbitrum, base, optimism, solana)." },
+        originCurrency: { type: "string", description: "Origin token symbol (e.g. ETH, USDC) or contract address." },
+        destinationCurrency: { type: "string", description: "Destination token symbol (e.g. USDC, ETH) or contract address." },
+        amount: { type: "string", description: "Human decimal amount, e.g. 0.01. Omit when using amountRaw." },
+        amountRaw: { type: "string", description: "Exact base-unit amount as an integer string." },
+        user: { type: "string", description: "Optional sender wallet address for executable calldata." },
+        recipient: { type: "string", description: "Optional destination recipient address." },
         slippageBps: { type: "integer", minimum: 1, maximum: 5000, description: "Optional slippage tolerance in bps." }
       },
       required: ["originChain", "destinationChain", "originCurrency", "destinationCurrency"],
@@ -1696,6 +1963,13 @@ async function callTool(name, args) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amount or amountRaw.");
     }
     return bridgeQuote(args);
+  }
+  if (name === "compare_bridge_quotes") {
+    requireArgs(args, ["originChain", "destinationChain", "originCurrency", "destinationCurrency"]);
+    if (!args.amount && !args.amountRaw && !args.amountIn && !args.amountInRaw) {
+      throw new ApiError(400, "MISSING_ARGUMENT", "Provide amount or amountRaw.");
+    }
+    return bridgeCompare(args);
   }
   if (name === "get_mev_protected_quote") {
     requireArgs(args, ["chain", "sellToken", "buyToken"]);
@@ -1920,7 +2194,7 @@ export default {
           service: SERVICE,
           version: VERSION,
           origin,
-          rest: ["/api/health", "/api/chains", "/api/quote", "/api/build", "/api/bridge/chains", "/api/bridge/quote", "/api/mev-quote", "/api/fees"],
+          rest: ["/api/health", "/api/chains", "/api/quote", "/api/build", "/api/bridge/chains", "/api/bridge/quote", "/api/bridge/compare", "/api/mev-quote", "/api/fees"],
           mcp: { endpoint: `${origin}/mcp`, protocolVersion: MCP_PROTOCOL, auth: "none", tools: [...TOOL_NAMES] },
           fees: feesPayload()
         }, 200, { "cache-control": "public, max-age=300" });
@@ -1933,6 +2207,7 @@ export default {
         path === "/api/build" ||
         path === "/api/bridge/chains" ||
         path === "/api/bridge/quote" ||
+        path === "/api/bridge/compare" ||
         path === "/api/mev-quote" ||
         path === "/api/fees" ||
         path === "/mcp"
@@ -1999,10 +2274,34 @@ export default {
               destinationDecimals: url.searchParams.get("destinationDecimals"),
               user: url.searchParams.get("user"),
               recipient: url.searchParams.get("recipient"),
-              slippageBps: url.searchParams.get("slippageBps") || url.searchParams.get("slippageTolerance")
+              slippageBps: url.searchParams.get("slippageBps") || url.searchParams.get("slippageTolerance"),
+              provider: url.searchParams.get("provider") || "relay"
             };
           }
           const result = await bridgeQuote(params);
+          return jsonResponse(result, 200, rateHeaders);
+        }
+        if (path === "/api/bridge/compare") {
+          if (method !== "GET" && method !== "POST") return methodNotAllowed("GET, POST");
+          let params;
+          if (method === "POST") {
+            params = await readJsonBody(request, 100000);
+          } else {
+            params = {
+              originChain: url.searchParams.get("originChain") || url.searchParams.get("originChainId"),
+              destinationChain: url.searchParams.get("destinationChain") || url.searchParams.get("destinationChainId"),
+              originCurrency: url.searchParams.get("originCurrency"),
+              destinationCurrency: url.searchParams.get("destinationCurrency"),
+              amount: url.searchParams.get("amount") || url.searchParams.get("amountIn"),
+              amountRaw: url.searchParams.get("amountRaw") || url.searchParams.get("amountInRaw"),
+              originDecimals: url.searchParams.get("originDecimals"),
+              destinationDecimals: url.searchParams.get("destinationDecimals"),
+              user: url.searchParams.get("user"),
+              recipient: url.searchParams.get("recipient"),
+              slippageBps: url.searchParams.get("slippageBps") || url.searchParams.get("slippageTolerance")
+            };
+          }
+          const result = await bridgeCompare(params);
           return jsonResponse(result, 200, rateHeaders);
         }
         if (path === "/api/mev-quote") {
@@ -2048,16 +2347,20 @@ export {
   COW_FEE_BPS,
   COW_SETTLEMENT,
   COW_VAULT_RELAYER,
+  DEBRIDGE_FEE_BPS,
   EVM_FEE_BPS,
   EVM_FEE_RECEIVER,
   JUP_REFERRAL_ACCOUNT,
   JUP_REFERRAL_FEE_BPS,
   MCP_PROTOCOL,
   RELAY_FEE_BPS,
+  SOL_FEE_RECEIVER,
   VERSION,
   bridgeChainsPayload,
+  bridgeCompare,
   bridgeQuote,
   chainsPayload,
+  debridgeQuote,
   feesPayload,
   formatUnits,
   healthPayload,
@@ -2068,6 +2371,7 @@ export {
   resetBridgeChainsCache,
   resolveToken,
   verifyCowFee,
+  verifyDebridgeFee,
   verifyJupiterFee,
   verifyKyberFee,
   verifyRelayFee

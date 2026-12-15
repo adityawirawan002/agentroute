@@ -1,11 +1,11 @@
 {
   "name": "agentroute",
-  "version": "2.0.0",
-  "builtAt": "2026-12-13T16:31:04.130Z",
+  "version": "2.1.0",
+  "builtAt": "2026-12-15T03:24:24.407Z",
   "file": "dist/worker.mjs",
-  "bytes": 166899,
-  "kb": 163,
-  "sha256": "494329ba27986c098483bd2e48a600d29db652abce778b16a31af51451714231",
+  "bytes": 195421,
+  "kb": 190.8,
+  "sha256": "1ee1e93817c4496ca39e77f2c0939ff40921003cf25cba90a27bf9bc3c6b96f3",
   "exportsFetch": true,
   "zeroRuntimeDependencies": true,
   "endpoints": [
@@ -16,6 +16,8 @@
     "GET /api/bridge/chains",
     "GET /api/bridge/quote",
     "POST /api/bridge/quote",
+    "GET /api/bridge/compare",
+    "POST /api/bridge/compare",
     "GET /api/mev-quote",
     "POST /api/mev-quote",
     "GET /api/fees",
@@ -41,11 +43,11 @@
     "arbitrum",
     "gnosis"
   ],
-  "mcpTools": 7,
+  "mcpTools": 8,
   "sourceBytes": {
-    "worker": 90465,
+    "worker": 105349,
     "page": 50060,
-    "openapi": 20798,
-    "server": 552
+    "openapi": 33359,
+    "server": 548
   }
 }

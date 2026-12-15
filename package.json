@@ -1,8 +1,8 @@
 {
   "name": "agentroute",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
-  "description": "AgentRoute v2.0 \u2014 59-chain permissionless cross-chain bridge, DEX aggregator, MEV-protected intent API, and free 7-tool MCP server (stdio + Streamable HTTP).",
+  "description": "AgentRoute v2.1 — 59-chain permissionless cross-chain bridge (Relay.link + deBridge DLN), DEX aggregator, MEV-protected intent API, and free 8-tool MCP server (stdio + Streamable HTTP).",
   "license": "MIT",
   "bin": {
     "agentroute-swap-mcp": "./bin/agentroute-mcp.mjs"
@@ -23,6 +23,7 @@
     "cross-chain",
     "bridge",
     "relay",
+    "debridge",
     "cow-swap",
     "mev-protection",
     "kyberswap",

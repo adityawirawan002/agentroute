@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.adityawirawan002/agentroute",
-  "description": "Free 59-chain bridge, 7-chain swap & CoW MEV-protected quote API + MCP server. Zero API key.",
-  "version": "2.0.0",
+  "description": "Free 59-chain bridge (Relay+deBridge), 7-chain swap & CoW MEV quote API + MCP. Zero key.",
+  "version": "2.1.0",
   "websiteUrl": "https://route.monis.dpdns.org",
   "repository": {
     "url": "https://github.com/adityawirawan002/agentroute",

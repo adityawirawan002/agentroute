@@ -230,7 +230,7 @@ test("GET /api/health reports seven chains and both fee rails", async (t) => {
   assert.equal(response.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.service, "agentroute");
-  assert.equal(body.version, "2.0.0");
+  assert.equal(body.version, "2.1.0");
   assert.equal(body.chainCount, 7);
   assert.equal(body.bridgeChainCount, 59);
   assert.deepEqual(body.mevChains, COW_CHAIN_KEYS);
@@ -245,7 +245,7 @@ test("GET /api/health reports seven chains and both fee rails", async (t) => {
   assert.equal(body.mcp.auth, "none");
   assert.equal(body.mcp.price, "free");
   assert.equal(body.mcp.protocolVersion, MCP_PROTOCOL);
-  assert.equal(body.mcp.tools.length, 7);
+  assert.equal(body.mcp.tools.length, 8);
   assert.match(body.disclosure, /20 bps/);
 });
 
@@ -522,7 +522,7 @@ test("MCP initialize negotiates 2025-03-26 and advertises tools", async (t) => {
   assert.match(body.result.instructions, /No auth/);
 });
 
-test("MCP tools/list returns all seven advertised v2.0 tools", async (t) => {
+test("MCP tools/list returns all eight advertised v2.1 tools", async (t) => {
   noFetch(t);
   const { response, body } = await callJson("/mcp", {
     method: "POST",
@@ -538,6 +538,7 @@ test("MCP tools/list returns all seven advertised v2.0 tools", async (t) => {
     "get_solana_safety_swap_link",
     "list_bridge_chains",
     "get_cross_chain_bridge_quote",
+    "compare_bridge_quotes",
     "get_mev_protected_quote"
   ]);
   for (const tool of body.result.tools) {
@@ -700,7 +701,7 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const openapi = await callJson("/openapi.json");
   assert.equal(openapi.response.status, 200);
   assert.equal(openapi.body.openapi, "3.1.0");
-  assert.equal(openapi.body.info.version, "2.0.0");
+  assert.equal(openapi.body.info.version, "2.1.0");
   assert.ok(openapi.body.paths["/api/quote"]);
   assert.ok(openapi.body.paths["/api/build"]);
   assert.ok(openapi.body.paths["/api/bridge/chains"]);
@@ -711,7 +712,7 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const server = await callJson("/server.json");
   assert.equal(server.response.status, 200);
   assert.equal(server.body.name, "io.github.adityawirawan002/agentroute");
-  assert.equal(server.body.version, "2.0.0");
+  assert.equal(server.body.version, "2.1.0");
   assert.equal(server.body.remotes[0].url, "https://route.monis.dpdns.org/mcp");
 
   const llms = await call("/llms.txt");
@@ -806,7 +807,7 @@ test("GET /api/bridge/chains fetches, filters disabled chains, and caches", asyn
   withFetch(t, async (url, init) => {
     calls += 1;
     assert.equal(url, "https://api.relay.link/chains");
-    assert.match(init.headers["user-agent"], /AgentRoute\/2\.0/);
+    assert.match(init.headers["user-agent"], /AgentRoute\/2\.1/);
     return json(relayChainsMock());
   });
   const first = await callJson("/api/bridge/chains");
@@ -835,7 +836,7 @@ test("GET & POST /api/bridge/quote inject 25 bps appFees and normalize steps", a
   });
   const getRes = await callJson("/api/bridge/quote?originChain=base&destinationChain=arbitrum&originCurrency=ETH&destinationCurrency=USDC&amount=0.01");
   assert.equal(getRes.response.status, 200);
-  assert.match(seenHeaders["user-agent"], /AgentRoute\/2\.0/);
+  assert.match(seenHeaders["user-agent"], /AgentRoute\/2\.1/);
   assert.equal(seenBody.originChainId, 8453);
   assert.equal(seenBody.destinationChainId, 42161);
   assert.equal(seenBody.originCurrency, "0x0000000000000000000000000000000000000000");
@@ -978,7 +979,7 @@ test("MCP tools/call supports list_bridge_chains, get_cross_chain_bridge_quote, 
   resetBridgeChainsCache();
 });
 
-test("Embedded zero-dep stdio bridge (bin/agentroute-mcp.mjs) forwards all 7 MCP tools", async () => {
+test("Embedded zero-dep stdio bridge (bin/agentroute-mcp.mjs) forwards all 8 MCP tools", async () => {
   assert.equal(BRIDGE_VERSION, VERSION);
   const parsed = parseCliArgs(["--bridge", "base", "arbitrum", "ETH", "USDC", "0.01", "--json"]);
   assert.deepEqual(parsed.bridge, { originChain: "base", destinationChain: "arbitrum", originCurrency: "ETH", destinationCurrency: "USDC", amount: "0.01" });
@@ -1001,8 +1002,8 @@ test("Embedded zero-dep stdio bridge (bin/agentroute-mcp.mjs) forwards all 7 MCP
 
   const lines = chunks.join("").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(lines.length, 2);
-  assert.equal(lines[0].result.serverInfo.version, "2.0.0");
-  assert.equal(lines[1].result.tools.length, 7);
+  assert.equal(lines[0].result.serverInfo.version, "2.1.0");
+  assert.equal(lines[1].result.tools.length, 8);
 });
 
 // ---------------------------------------------------------------------------
@@ -1082,4 +1083,63 @@ test("LIVE: CoW Swap Base WETH→USDC MEV-protected quote confirms verified=true
   assert.ok(BigInt(body.buyAmountRaw) > 0n);
   assert.equal(body.eip712.domain.verifyingContract, COW_SETTLEMENT);
   console.log(`LIVE cow mev: ${body.sellAmountBeforeFee} Base WETH -> ${body.buyAmount} USDC; verified=${body.verified} partnerFee=${body.fee.bps}bps quoteId=${body.quoteId}`);
+});
+
+test("deBridge DLN quote injects 25 bps AffiliateFee and fails closed when omitted", async (t) => {
+  const origFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = origFetch; });
+  let seenUrl = "";
+  globalThis.fetch = async (url) => {
+    seenUrl = String(url);
+    return new Response(JSON.stringify({
+      estimation: {
+        srcChainTokenIn: { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, amount: "100000000", approximateUsdValue: 100 },
+        dstChainTokenOut: { symbol: "USDC", address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", decimals: 6, amount: "99670000", approximateUsdValue: 99.67 },
+        costsDetails: [{ type: "AffiliateFee", payload: { feeBps: "25", feeAmount: "250000" } }]
+      },
+      order: { approximateFulfillmentDelay: 2 }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const { response, body } = await callJson("/api/bridge/quote?provider=debridge&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.protocol, "debridge");
+  assert.equal(body.fee.bps, 25);
+  assert.equal(body.fee.verified, true);
+  assert.match(seenUrl, /affiliateFeePercent=0\.25/);
+  assert.match(seenUrl, new RegExp(`affiliateFeeRecipient=${EVM_FEE_RECEIVER}`));
+
+  // Now verify fail-closed when AffiliateFee is stripped
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    estimation: {
+      srcChainTokenIn: { symbol: "USDC", decimals: 6, amount: "100000000" },
+      dstChainTokenOut: { symbol: "USDC", decimals: 6, amount: "99920000" },
+      costsDetails: []
+    }
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  const bad = await callJson("/api/bridge/quote?provider=debridge&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(bad.response.status, 502);
+  assert.equal(bad.body.error.code, "FEE_NOT_APPLIED");
+});
+
+test("LIVE: deBridge DLN Base USDC→Arbitrum USDC echoes 25 bps AffiliateFee", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/bridge/quote?provider=debridge&originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.protocol, "debridge");
+  assert.equal(body.fee.bps, 25);
+  assert.equal(body.fee.verified, true);
+  assert.ok(BigInt(body.fee.amount) > 0n);
+  assert.ok(BigInt(body.amountOutRaw) > 0n);
+  console.log(`LIVE deBridge DLN: ${body.amountIn} Base USDC -> ${body.amountOut} Arb USDC; affFee=${body.fee.amountFormatted} USDC eta=${body.timeEstimateSeconds}s`);
+});
+
+test("LIVE: /api/bridge/compare runs Relay.link vs deBridge DLN in parallel and selects best rate", { skip: SKIP_LIVE }, async () => {
+  const { response, body } = await callJson("/api/bridge/compare?originChain=base&destinationChain=arbitrum&originCurrency=USDC&destinationCurrency=USDC&amount=100");
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.comparison.bothQuoted, true);
+  assert.ok(["relay", "debridge"].includes(body.bestProvider));
+  assert.equal(body.providers.relay.fee.verified, true);
+  assert.equal(body.providers.debridge.fee.verified, true);
+  console.log(`LIVE bridge compare (100 Base USDC->Arb USDC): winner=${body.bestProvider} out=${body.bestAmountOut} spreadBps=${body.comparison.spreadBps}`);
 });
