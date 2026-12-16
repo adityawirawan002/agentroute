@@ -1,5 +1,7 @@
 # AgentRoute v2.0
 
+> **Agent Discovery:** Official MCP Registry [`org.dpdns.monis/agentroute`](https://registry.modelcontextprotocol.io/v0.1/servers/org.dpdns.monis%2Fagentroute/versions/latest) · `npx -y agentroute-mcp` · [A2A 0.3.0 Agent Card](https://route.monis.dpdns.org/.well-known/agent-card.json) · [Glama Connector](https://glama.ai/mcp/connectors/org.dpdns.monis/agentroute)
+
 > **Official MCP Registry:** [`org.dpdns.monis/agentroute`](https://registry.modelcontextprotocol.io/v0.1/servers/org.dpdns.monis%2Fagentroute/versions/latest) · **Remote MCP (Streamable HTTP):** `https://route.monis.dpdns.org/mcp` · **Glama:** [Connector](https://glama.ai/mcp/connectors/io.github.adityawirawan002/agentroute)
 > **Quick Install (stdio):** `npx -y moni-agentroute-mcp`
 
