@@ -1,5 +1,8 @@
 # AgentRoute v2.0
 
+> **Official MCP Registry:** [`org.dpdns.monis/agentroute`](https://registry.modelcontextprotocol.io/v0.1/servers/org.dpdns.monis%2Fagentroute/versions/latest) · **Remote MCP (Streamable HTTP):** `https://route.monis.dpdns.org/mcp` · **Glama:** [Connector](https://glama.ai/mcp/connectors/io.github.adityawirawan002/agentroute)
+> **Quick Install (stdio):** `npx -y moni-agentroute-mcp`
+
 **One endpoint. 59 chains. Zero gatekeeping.**
 
 [![AgentRoute MCP server](https://glama.ai/mcp/servers/adityawirawan002/agentroute/badges/score.svg)](https://glama.ai/mcp/servers/adityawirawan002/agentroute)
