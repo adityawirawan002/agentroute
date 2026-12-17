@@ -525,7 +525,7 @@ footer a{color:var(--muted)}
 
   <footer>
     <span>AgentRoute v2.0 · 59 chains · free to call · fee-on-execution</span>
-    <span><a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="/api/health">Health</a> · <a href="/api/bridge/chains">59 Chains</a> · <a href="https://glama.ai/mcp/connectors/io.github.adityawirawan002/agentroute" rel="noopener">Glama MCP</a> · <a href="https://tools.monis.dpdns.org" rel="noopener">MoniTools</a> · <a href="https://swap.monis.dpdns.org" rel="noopener">moni-swap</a></span>
+    <span><a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="/.well-known/mcp.json">MCP</a> · <a href="/api/health">Health</a> · <a href="/api/bridge/chains">59 Chains</a> · <a href="https://glama.ai/mcp/connectors/io.github.adityawirawan002/agentroute" rel="noopener">Glama MCP</a> · <a href="https://glama.ai/mcp/connectors/org.dpdns.monis/agentroute" rel="noopener">Registry</a> · <a href="https://tools.monis.dpdns.org" rel="noopener">MoniTools</a> · <a href="https://swap.monis.dpdns.org" rel="noopener">moni-swap</a></span>
   </footer>
 </div>
 
@@ -865,6 +865,49 @@ footer a{color:var(--muted)}
     }
   }
 
+  function applyUrlPrefill() {
+    var qs = new URLSearchParams(window.location.search || "");
+    var mode = (qs.get("mode") || qs.get("tab") || "").toLowerCase();
+    if (mode === "bridge" || mode === "mev" || mode === "swap") {
+      var modeBtn = document.querySelector('.mode-tabs button[data-mode="' + mode + '"]');
+      if (modeBtn) modeBtn.click();
+    }
+    if (mode === "bridge") {
+      var fc = qs.get("fromChain") || qs.get("originChain");
+      var tc = qs.get("toChain") || qs.get("destChain") || qs.get("destinationChain");
+      var ft = qs.get("tokenIn") || qs.get("originToken");
+      var tt = qs.get("tokenOut") || qs.get("destToken") || ft;
+      var amt = qs.get("amount") || qs.get("amountIn");
+      if (fc && $("bridgeOriginChain")) $("bridgeOriginChain").value = fc;
+      if (tc && $("bridgeDestChain")) $("bridgeDestChain").value = tc;
+      if (ft && $("bridgeOriginToken")) $("bridgeOriginToken").value = ft;
+      if (tt && $("bridgeDestToken")) $("bridgeDestToken").value = tt;
+      if (amt && $("bridgeAmount")) $("bridgeAmount").value = amt;
+      return "bridge";
+    }
+    var reqChain = (qs.get("chain") || "").toLowerCase();
+    if (reqChain && state.chains.some(function (c) { return c.key === reqChain; })) {
+      state.chain = reqChain;
+      renderChainTabs();
+      fillTokens();
+    }
+    var chain = currentChain();
+    if (chain) {
+      var findTok = function (q) {
+        if (!q) return null;
+        var low = q.toLowerCase();
+        return chain.tokens.find(function (t) { return t.symbol.toLowerCase() === low || t.address.toLowerCase() === low; }) || null;
+      };
+      var tIn = findTok(qs.get("tokenIn"));
+      var tOut = findTok(qs.get("tokenOut"));
+      if (tIn && $("tokenIn")) $("tokenIn").value = tIn.address;
+      if (tOut && $("tokenOut")) $("tokenOut").value = tOut.address;
+      var qAmt = qs.get("amount") || qs.get("amountIn");
+      if (qAmt && $("amount")) $("amount").value = qAmt;
+    }
+    return mode || "swap";
+  }
+
   async function boot() {
     wire();
     try {
@@ -874,8 +917,13 @@ footer a{color:var(--muted)}
       state.chains = data.chains;
       renderChainTabs();
       fillTokens();
+      var activeMode = applyUrlPrefill();
       setStatus("ok", "ready");
-      scheduleQuote(180);
+      if (activeMode === "bridge") {
+        setTimeout(runBridgeQuote, 220);
+      } else {
+        scheduleQuote(180);
+      }
     } catch (error) {
       setStatus("err", "registry offline");
       $("qmeta").innerHTML = '<span class="badge bad">' + esc(error.message || "could not load chains") + "</span>";

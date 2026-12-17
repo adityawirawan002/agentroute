@@ -8,6 +8,7 @@
 **One endpoint. 59 chains. Zero gatekeeping.**
 
 [![AgentRoute MCP server](https://glama.ai/mcp/servers/adityawirawan002/agentroute/badges/score.svg)](https://glama.ai/mcp/servers/adityawirawan002/agentroute)
+[![M8ven Trust](https://m8ven.ai/badge/mcp/adityawirawan002/agentroute)](https://m8ven.ai/mcp/adityawirawan002/agentroute?s=readme)
 
 AgentRoute is a **59-chain permissionless cross-chain bridge, DEX aggregator, MEV-protected intent API, and free 7-tool MCP server** (both remote Streamable HTTP and zero-dependency local `stdio` CLI/bridge) for AI agents.
 

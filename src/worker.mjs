@@ -965,7 +965,26 @@ async function quote(args, env = {}) {
   const amountInRaw = normalizeRawAmount(args.amountInRaw) ?? parseAmount(args.amountIn, tokenIn.decimals);
   if (cfg.type === "evm") {
     if (provider === "kyberswap") {
-      return quoteEvm(cfg, tokenIn, tokenOut, amountInRaw);
+      if (args.provider) {
+        return quoteEvm(cfg, tokenIn, tokenOut, amountInRaw);
+      }
+      try {
+        return await quoteEvm(cfg, tokenIn, tokenOut, amountInRaw);
+      } catch (kyberErr) {
+        if (kyberErr instanceof ApiError && kyberErr.code === "FEE_NOT_APPLIED") {
+          throw kyberErr;
+        }
+        try {
+          const fallback = await quoteParaswap(cfg, tokenIn, tokenOut, amountInRaw);
+          return { ...fallback, fallbackFrom: "kyberswap" };
+        } catch {
+          if (env.ZEROX_API_KEY) {
+            const fallback0x = await quoteZeroX(cfg, tokenIn, tokenOut, amountInRaw, args, env);
+            return { ...fallback0x, fallbackFrom: "kyberswap" };
+          }
+          throw kyberErr;
+        }
+      }
     }
     if (provider === "paraswap" || provider === "velora") {
       return quoteParaswap(cfg, tokenIn, tokenOut, amountInRaw);
@@ -1506,7 +1525,8 @@ async function buildTransaction(args, env = {}) {
   const chainKey = normalizeChain(args.chain);
   const cfg = CHAINS[chainKey];
   if (cfg.type === "evm") {
-    const provider = String(args.provider || "kyberswap").trim().toLowerCase();
+    const rawProvider = args.provider || args.protocol || (args.priceRoute && !args.routeSummary ? "paraswap" : "kyberswap");
+    const provider = String(rawProvider).trim().toLowerCase();
     if (provider === "paraswap" || provider === "velora") {
       return buildParaswap(cfg, args);
     }
@@ -1763,7 +1783,8 @@ function resolveRelayCurrency(chainInfo, value, decimalsOverride, label) {
 }
 
 async function bridgeQuote(args, env = {}) {
-  const provider = String(args.provider || "relay").trim().toLowerCase();
+  const explicitProvider = args.provider ? String(args.provider).trim().toLowerCase() : "";
+  const provider = explicitProvider || "relay";
   if (provider === "debridge" || provider === "dln") {
     return debridgeQuote(args);
   }
@@ -1783,7 +1804,21 @@ async function bridgeQuote(args, env = {}) {
   if (provider !== "relay") {
     throw new ApiError(400, "INVALID_PROVIDER", `Unsupported bridge provider "${args.provider}". Use relay, debridge, across, mayan, lifi, or auto.`);
   }
-  return relayBridgeQuote(args);
+  try {
+    return await relayBridgeQuote(args);
+  } catch (err) {
+    if (!explicitProvider && err instanceof ApiError && (err.status >= 500 || err.status === 429 || err.code === "UPSTREAM_ERROR")) {
+      for (const fallback of [debridgeQuote, acrossQuote, mayanQuote]) {
+        try {
+          const q = await fallback(args);
+          return { ...q, fallbackFrom: "relay", fallbackReason: err.message };
+        } catch {
+          // Try next live bridge aggregator
+        }
+      }
+    }
+    throw err;
+  }
 }
 
 async function relayBridgeQuote(args) {
@@ -2975,7 +3010,8 @@ const TOOL_DEFS = [
       type: "object",
       properties: {
         chain: { type: "string", enum: CHAIN_KEYS, description: "Chain key." },
-        provider: { type: "string", enum: ["kyberswap", "paraswap", "0x"], description: "EVM build provider: kyberswap (default), paraswap, or 0x." },
+        provider: { type: "string", enum: ["kyberswap", "paraswap", "0x"], description: "EVM build provider: kyberswap, paraswap, or 0x (auto-detects paraswap when priceRoute is provided)." },
+        protocol: { type: "string", enum: ["kyberswap", "paraswap", "velora", "0x", "zerox"], description: "Optional alias for provider matching get_swap_quote's returned protocol field." },
         routeSummary: { type: "object", description: "EVM KyberSwap only: the routeSummary object returned by get_swap_quote." },
         priceRoute: { type: "object", description: "EVM ParaSwap only: the priceRoute object returned by get_swap_quote with provider=paraswap." },
         sender: { type: "string", description: "EVM only: 0x-prefixed sender address." },
@@ -3333,6 +3369,48 @@ export default {
       if (path === "/robots.txt") {
         return textResponse(robotsTxt(origin));
       }
+      if (path === "/.well-known/security.txt" || path === "/security.txt") {
+        return textResponse(
+          `Contact: https://github.com/adityawirawan002/agentroute/security\nPreferred-Languages: en\nCanonical: ${origin}/.well-known/security.txt\nPolicy: ${origin}/llms.txt\nExpires: 2027-12-31T23:59:59Z\n`
+        );
+      }
+      if (path === "/.well-known/mcp.json") {
+        return jsonResponse({
+          name: "org.dpdns.monis/agentroute",
+          title: "AgentRoute Multi-Chain Swap & Bridge MCP",
+          version: VERSION,
+          transport: "streamable-http",
+          protocolVersion: MCP_PROTOCOL,
+          endpoint: `${origin}/mcp`,
+          auth: "none",
+          registry: "https://registry.modelcontextprotocol.io/v0.1/servers/org.dpdns.monis%2Fagentroute/versions/latest",
+          glama: "https://glama.ai/mcp/connectors/io.github.adityawirawan002/agentroute",
+          tools: [...TOOL_NAMES]
+        }, 200, { "cache-control": "public, max-age=300" });
+      }
+      if (path === "/.well-known/glama.json") {
+        return jsonResponse({ $schema: "https://glama.ai/mcp/schemas/connector.json", maintainers: ["adityawirawan002"] }, 200, { "cache-control": "public, max-age=3600" });
+      }
+      if (path === "/.well-known/agent-card.json" || path === "/.well-known/agent.json") {
+        return jsonResponse({
+          protocolVersion: "0.3.0",
+          name: "AgentRoute",
+          description: "Non-custodial 59-chain cross-chain bridge & EVM DEX aggregator comparing Relay.link, deBridge DLN, Across, LI.FI, Mayan Swift, KyberSwap, ParaSwap, and 0x Swap v2.",
+          url: origin,
+          version: VERSION,
+          provider: { organization: "Moni", url: "https://monis.dpdns.org" },
+          documentationUrl: `${origin}/llms.txt`,
+          capabilities: { streaming: false, pushNotifications: false, mcp: true },
+          defaultInputModes: ["application/json", "text/plain"],
+          defaultOutputModes: ["application/json"],
+          endpoints: { mcp: `${origin}/mcp`, openapi: `${origin}/openapi.json` },
+          skills: [
+            { id: "bridge-compare", name: "59-Chain Bridge Quote Compare", description: "Compare live cross-chain bridge routes and fees across 5 protocols." },
+            { id: "swap-compare", name: "EVM DEX Swap Compare", description: "Compare live EVM swap quotes across KyberSwap, ParaSwap, and 0x Swap v2." },
+            { id: "build-tx", name: "Unsigned Non-Custodial Transaction Builder", description: "Return unsigned calldata or Solana transaction bytes with 0.25% route fee." }
+          ]
+        }, 200, { "cache-control": "public, max-age=300" });
+      }
       if (path === "/e4c9a17b3f5248d0a6e18c4b9d20f73a.txt") {
         return textResponse("e4c9a17b3f5248d0a6e18c4b9d20f73a");
       }
@@ -3343,7 +3421,10 @@ export default {
         });
       }
       if (path === "/llms.txt") {
-        return textResponse(llmsTxt(origin));
+        return textResponse(
+          llmsTxt(origin) +
+          `\n## Agent Discovery\n- Official MCP Registry: org.dpdns.monis/agentroute\n- npm stdio bridge: npx -y moni-agentroute-mcp\n- A2A 0.3.0 Agent Card: ${origin}/.well-known/agent-card.json\n`
+        );
       }
       if (path === "/openapi.json") {
         const spec = OPENAPI_JSON.startsWith("__OPENAPI") ? { openapi: "3.1.0", info: { title: "AgentRoute", version: VERSION }, paths: {} } : JSON.parse(OPENAPI_JSON);
@@ -3513,6 +3594,7 @@ export default {
           return jsonResponse(result, 200, rateHeaders);
         }
         if (path === "/mcp") {
+          if (method === "DELETE") return new Response(null, { status: 204, headers: corsHeaders() });
           if (method !== "POST") return methodNotAllowed("POST");
           return handleMcp(request, env);
         }
