@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import worker, {
   ACROSS_FEE_BPS,
+  BRIDGE_SEO_CHAIN_META,
+  BRIDGE_SEO_CORRIDORS,
   CHAIN_KEYS,
   COW_CHAIN_KEYS,
   COW_FEE_BPS,
@@ -17,6 +19,7 @@ import worker, {
   MCP_PROTOCOL,
   PARASWAP_FEE_BPS,
   RELAY_FEE_BPS,
+  RELAY_KNOWN_CHAINS,
   SOL_FEE_RECEIVER,
   VERSION,
   ZEROX_FEE_BPS,
@@ -2029,9 +2032,9 @@ test("programmatic bridge SEO pages, 404 invalid corridor, /robots.txt, and /sit
   assert.match(solBaseHtml, /25 bps/);
   assert.match(solBaseHtml, /\/\?mode=bridge&fromChain=solana&toChain=base&tokenIn=USDC&amount=100/);
   assert.match(solBaseHtml, /npx @moni73\/swap-widget bridge --from solana --to base --token USDC --amount 100/);
-  // Contains links to the other 11 corridors
+  // Contains 6–8 related corridor links (never linking to itself)
   const otherLinks = solBaseHtml.match(/href="\/bridge\/[a-z]+-to-[a-z]+"/g) || [];
-  assert.equal(otherLinks.length, 11);
+  assert.ok(otherLinks.length >= 6 && otherLinks.length <= 8, `expected 6..8 related links, got ${otherLinks.length}`);
   assert.doesNotMatch(solBaseHtml, /href="\/bridge\/solana-to-base"/);
 
   // 2) GET /bridge/base-to-arbitrum
@@ -2178,4 +2181,118 @@ test("GET /a94e7c3f8b214d609e5f1a3c7d82b4e6.txt serves exact IndexNow verificati
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
   assert.equal(await res.text(), "a94e7c3f8b214d609e5f1a3c7d82b4e6");
+});
+
+test("Wave 15A: 40 verified bridge corridors, >=43 sitemap URLs, FAQPage JSON-LD, Polygon/Solana CTAs, XSS 404, and /favicon.ico", async (t) => {
+  noFetch(t);
+
+  // 1) >= 40 curated corridors with valid RELAY_KNOWN_CHAINS & BRIDGE_SEO_CHAIN_META keys and unique from-to pairs
+  assert.ok(BRIDGE_SEO_CORRIDORS.length >= 40, `expected >= 40 corridors, got ${BRIDGE_SEO_CORRIDORS.length}`);
+  const seenPairs = new Set();
+  for (const c of BRIDGE_SEO_CORRIDORS) {
+    assert.ok(RELAY_KNOWN_CHAINS[c.from], `unknown origin chain in RELAY_KNOWN_CHAINS: ${c.from}`);
+    assert.ok(RELAY_KNOWN_CHAINS[c.to], `unknown dest chain in RELAY_KNOWN_CHAINS: ${c.to}`);
+    assert.ok(BRIDGE_SEO_CHAIN_META[c.from], `missing BRIDGE_SEO_CHAIN_META: ${c.from}`);
+    assert.ok(BRIDGE_SEO_CHAIN_META[c.to], `missing BRIDGE_SEO_CHAIN_META: ${c.to}`);
+    assert.notEqual(c.from, c.to, `self-bridge corridor not allowed: ${c.slug}`);
+    const pair = `${c.from}-to-${c.to}`;
+    assert.equal(c.slug, pair, `corridor slug mismatch: ${c.slug} vs ${pair}`);
+    assert.ok(!seenPairs.has(pair), `duplicate corridor pair: ${pair}`);
+    seenPairs.add(pair);
+  }
+
+  // All 10 Polymarket Polygon funding/withdrawal corridors must exist
+  for (const required of [
+    "base-to-polygon",
+    "solana-to-polygon",
+    "arbitrum-to-polygon",
+    "ethereum-to-polygon",
+    "optimism-to-polygon",
+    "bsc-to-polygon",
+    "polygon-to-base",
+    "polygon-to-solana",
+    "polygon-to-arbitrum",
+    "polygon-to-ethereum"
+  ]) {
+    assert.ok(seenPairs.has(required), `missing required Polymarket corridor: ${required}`);
+  }
+
+  // 2) /sitemap.xml contains >= 43 URLs including all 40 corridors
+  const sm = await call("/sitemap.xml");
+  assert.equal(sm.status, 200);
+  const smXml = await sm.text();
+  const locs = [...smXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(locs.length >= 43, `expected >= 43 sitemap URLs, got ${locs.length}`);
+  for (const c of BRIDGE_SEO_CORRIDORS) {
+    assert.ok(locs.includes(`${ORIGIN}/bridge/${c.slug}`), `missing corridor in sitemap: ${c.slug}`);
+  }
+
+  // Helper to extract all JSON-LD blocks
+  const parseJsonLd = (html) =>
+    [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+
+  // 3) /bridge/base-to-polygon returns 200, FAQPage JSON-LD, Polymarket Sharp CTAs, and related corridor links
+  const b2p = await call("/bridge/base-to-polygon");
+  assert.equal(b2p.status, 200);
+  const b2pHtml = await b2p.text();
+  const b2pSchemas = parseJsonLd(b2pHtml);
+  assert.ok(b2pSchemas.some((s) => s["@type"] === "WebApplication"), "missing WebApplication JSON-LD");
+  const b2pFaq = b2pSchemas.find((s) => s["@type"] === "FAQPage");
+  assert.ok(b2pFaq, "missing FAQPage JSON-LD on /bridge/base-to-polygon");
+  assert.equal(b2pFaq.mainEntity.length, 3);
+  assert.match(b2pFaq.mainEntity[0].name, /How fast is bridging from Base to Polygon\?/);
+  assert.match(b2pFaq.mainEntity[1].name, /Is AgentRoute non-custodial\?/);
+  assert.match(b2pFaq.mainEntity[2].name, /What fees apply/);
+  assert.match(b2pHtml, /https:\/\/sharp\.monis\.dpdns\.org\/copy-whales/);
+  assert.match(b2pHtml, /https:\/\/sharp\.monis\.dpdns\.org\/\?tab=perps/);
+  assert.doesNotMatch(b2pHtml, /https:\/\/swap\.monis\.dpdns\.org\//);
+  const b2pRelated = b2pHtml.match(/href="\/bridge\/[a-z]+-to-[a-z]+"/g) || [];
+  assert.ok(b2pRelated.length >= 6 && b2pRelated.length <= 8, `expected 6..8 related links, got ${b2pRelated.length}`);
+  assert.doesNotMatch(b2pHtml, /href="\/bridge\/base-to-polygon"/);
+
+  // 4) /bridge/base-to-solana returns 200, FAQPage JSON-LD, and Solana Rug-Shield CTA
+  const b2s = await call("/bridge/base-to-solana");
+  assert.equal(b2s.status, 200);
+  const b2sHtml = await b2s.text();
+  const b2sSchemas = parseJsonLd(b2sHtml);
+  const b2sFaq = b2sSchemas.find((s) => s["@type"] === "FAQPage");
+  assert.ok(b2sFaq, "missing FAQPage JSON-LD on /bridge/base-to-solana");
+  assert.equal(b2sFaq.mainEntity.length, 3);
+  assert.match(b2sHtml, /https:\/\/swap\.monis\.dpdns\.org\//);
+  assert.doesNotMatch(b2sHtml, /https:\/\/sharp\.monis\.dpdns\.org\/copy-whales/);
+  const b2sRelated = b2sHtml.match(/href="\/bridge\/[a-z]+-to-[a-z]+"/g) || [];
+  assert.ok(b2sRelated.length >= 6 && b2sRelated.length <= 8);
+
+  // 5) Related links form a connected crawl graph covering all 40 corridors
+  const visited = new Set();
+  const queue = ["base-to-polygon"];
+  while (queue.length) {
+    const slug = queue.shift();
+    if (visited.has(slug)) continue;
+    visited.add(slug);
+    const res = await call(`/bridge/${slug}`);
+    assert.equal(res.status, 200, `corridor /bridge/${slug} should return 200`);
+    const html = await res.text();
+    for (const m of html.matchAll(/href="\/bridge\/([a-z]+-to-[a-z]+)"/g)) {
+      if (!visited.has(m[1])) queue.push(m[1]);
+    }
+  }
+  assert.equal(visited.size, BRIDGE_SEO_CORRIDORS.length, "crawler should reach all curated corridors");
+
+  // 6) Strict XSS escaping on invalid corridor slugs (404)
+  const xssRes = await call("/bridge/%3Cscript%3Ealert(1)%3C%2Fscript%3E");
+  assert.equal(xssRes.status, 404);
+  const xssHtml = await xssRes.text();
+  assert.doesNotMatch(xssHtml, /<script>alert\(1\)<\/script>/i);
+  // Also test raw unencoded angle brackets via direct Request URL
+  const rawXssReq = new Request(`${ORIGIN}/bridge/<img src=x onerror=alert(1)>`);
+  const rawXssRes = await worker.fetch(rawXssReq, {});
+  assert.equal(rawXssRes.status, 404);
+  const rawXssHtml = await rawXssRes.text();
+  assert.doesNotMatch(rawXssHtml, /<img src=x onerror=alert\(1\)>/i);
+
+  // 7) /favicon.ico returns 200 image/svg+xml (zero 404s in CDP)
+  const fav = await call("/favicon.ico");
+  assert.equal(fav.status, 200);
+  assert.match(fav.headers.get("content-type") || "", /image\/svg\+xml/);
 });

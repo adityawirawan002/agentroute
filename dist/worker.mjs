@@ -273,11 +273,16 @@ const RELAY_KNOWN_CHAINS = {
   monad: { id: 143, key: "monad", name: "Monad", vmType: "evm", nativeSymbol: "MON", nativeDecimals: 18 },
   sonic: { id: 146, key: "sonic", name: "Sonic", vmType: "evm", nativeSymbol: "S", nativeDecimals: 18 },
   zksync: { id: 324, key: "zksync", name: "zkSync Era", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  hyperevm: { id: 999, key: "hyperevm", name: "HyperEVM", vmType: "evm", nativeSymbol: "HYPE", nativeDecimals: 18 },
+  soneium: { id: 1868, key: "soneium", name: "Soneium", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  mantle: { id: 5000, key: "mantle", name: "Mantle", vmType: "evm", nativeSymbol: "MNT", nativeDecimals: 18 },
   base: { id: 8453, key: "base", name: "Base", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
   arbitrum: { id: 42161, key: "arbitrum", name: "Arbitrum One", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
   arb: { id: 42161, key: "arbitrum", name: "Arbitrum One", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
   avalanche: { id: 43114, key: "avalanche", name: "Avalanche", vmType: "evm", nativeSymbol: "AVAX", nativeDecimals: 18 },
+  ink: { id: 57073, key: "ink", name: "Ink", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
   linea: { id: 59144, key: "linea", name: "Linea", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
+  berachain: { id: 80094, key: "berachain", name: "Berachain", vmType: "evm", nativeSymbol: "BERA", nativeDecimals: 18 },
   scroll: { id: 534352, key: "scroll", name: "Scroll", vmType: "evm", nativeSymbol: "ETH", nativeDecimals: 18 },
   solana: { id: 792703809, key: "solana", name: "Solana", vmType: "svm", nativeSymbol: "SOL", nativeDecimals: 9 },
   bitcoin: { id: 8253038, key: "bitcoin", name: "Bitcoin", vmType: "bvm", nativeSymbol: "BTC", nativeDecimals: 8 }
@@ -3041,10 +3046,25 @@ const BRIDGE_SEO_CHAIN_META = Object.freeze({
   solana: { key: "solana", name: "Solana", id: "solana", vm: "SVM", native: "SOL", popular: "USDC, SOL, JUP" },
   ethereum: { key: "ethereum", name: "Ethereum", id: "1", vm: "EVM", native: "ETH", popular: "USDC, ETH, WBTC" },
   optimism: { key: "optimism", name: "Optimism", id: "10", vm: "EVM", native: "ETH", popular: "USDC, ETH, OP" },
-  polygon: { key: "polygon", name: "Polygon", id: "137", vm: "EVM", native: "POL", popular: "USDC, WETH, POL" }
+  polygon: { key: "polygon", name: "Polygon", id: "137", vm: "EVM", native: "POL", popular: "USDC, WETH, POL" },
+  bsc: { key: "bsc", name: "BNB Chain", id: "56", vm: "EVM", native: "BNB", popular: "USDC, USDT, BNB" },
+  avalanche: { key: "avalanche", name: "Avalanche", id: "43114", vm: "EVM", native: "AVAX", popular: "USDC, AVAX, BTC.b" },
+  linea: { key: "linea", name: "Linea", id: "59144", vm: "EVM", native: "ETH", popular: "USDC, ETH, WETH" },
+  scroll: { key: "scroll", name: "Scroll", id: "534352", vm: "EVM", native: "ETH", popular: "USDC, ETH, SCR" },
+  zksync: { key: "zksync", name: "zkSync Era", id: "324", vm: "EVM", native: "ETH", popular: "USDC, ETH, ZK" },
+  unichain: { key: "unichain", name: "Unichain", id: "130", vm: "EVM", native: "ETH", popular: "USDC, ETH, UNI" },
+  sonic: { key: "sonic", name: "Sonic", id: "146", vm: "EVM", native: "S", popular: "USDC, S, WETH" },
+  berachain: { key: "berachain", name: "Berachain", id: "80094", vm: "EVM", native: "BERA", popular: "USDC, BERA, HONEY" },
+  hyperevm: { key: "hyperevm", name: "HyperEVM", id: "999", vm: "EVM", native: "HYPE", popular: "USDC, HYPE, WHYPE" },
+  monad: { key: "monad", name: "Monad", id: "143", vm: "EVM", native: "MON", popular: "USDC, MON, WETH" },
+  ink: { key: "ink", name: "Ink", id: "57073", vm: "EVM", native: "ETH", popular: "USDC, ETH, USDT" },
+  soneium: { key: "soneium", name: "Soneium", id: "1868", vm: "EVM", native: "ETH", popular: "USDC, ETH, ASTR" },
+  mantle: { key: "mantle", name: "Mantle", id: "5000", vm: "EVM", native: "MNT", popular: "USDC, MNT, mETH" },
+  gnosis: { key: "gnosis", name: "Gnosis", id: "100", vm: "EVM", native: "xDAI", popular: "USDC, xDAI, GNO" }
 });
 
 const BRIDGE_SEO_CORRIDORS = Object.freeze([
+  // Flagship & cross-VM corridors (12 original)
   { slug: "base-to-arbitrum", from: "base", to: "arbitrum", eta: "~3–12s" },
   { slug: "solana-to-base", from: "solana", to: "base", eta: "~8–25s" },
   { slug: "ethereum-to-base", from: "ethereum", to: "base", eta: "~5–18s" },
@@ -3056,7 +3076,37 @@ const BRIDGE_SEO_CORRIDORS = Object.freeze([
   { slug: "base-to-optimism", from: "base", to: "optimism", eta: "~3–12s" },
   { slug: "base-to-polygon", from: "base", to: "polygon", eta: "~5–20s" },
   { slug: "arbitrum-to-solana", from: "arbitrum", to: "solana", eta: "~8–25s" },
-  { slug: "polygon-to-base", from: "polygon", to: "base", eta: "~5–20s" }
+  { slug: "polygon-to-base", from: "polygon", to: "base", eta: "~5–20s" },
+  // Polymarket Polygon deposit & withdrawal corridors
+  { slug: "solana-to-polygon", from: "solana", to: "polygon", eta: "~10–30s" },
+  { slug: "arbitrum-to-polygon", from: "arbitrum", to: "polygon", eta: "~5–20s" },
+  { slug: "ethereum-to-polygon", from: "ethereum", to: "polygon", eta: "~6–22s" },
+  { slug: "optimism-to-polygon", from: "optimism", to: "polygon", eta: "~5–20s" },
+  { slug: "bsc-to-polygon", from: "bsc", to: "polygon", eta: "~6–22s" },
+  { slug: "polygon-to-solana", from: "polygon", to: "solana", eta: "~10–30s" },
+  { slug: "polygon-to-arbitrum", from: "polygon", to: "arbitrum", eta: "~5–20s" },
+  { slug: "polygon-to-ethereum", from: "polygon", to: "ethereum", eta: "~8–25s" },
+  // High-intent L1/L2 & Solana corridors across live Relay chains
+  { slug: "solana-to-arbitrum", from: "solana", to: "arbitrum", eta: "~8–25s" },
+  { slug: "optimism-to-base", from: "optimism", to: "base", eta: "~3–12s" },
+  { slug: "ethereum-to-optimism", from: "ethereum", to: "optimism", eta: "~5–18s" },
+  { slug: "base-to-ethereum", from: "base", to: "ethereum", eta: "~6–20s" },
+  { slug: "arbitrum-to-ethereum", from: "arbitrum", to: "ethereum", eta: "~6–20s" },
+  { slug: "bsc-to-base", from: "bsc", to: "base", eta: "~6–20s" },
+  { slug: "bsc-to-solana", from: "bsc", to: "solana", eta: "~10–30s" },
+  { slug: "avalanche-to-base", from: "avalanche", to: "base", eta: "~6–20s" },
+  { slug: "ethereum-to-linea", from: "ethereum", to: "linea", eta: "~5–18s" },
+  { slug: "ethereum-to-scroll", from: "ethereum", to: "scroll", eta: "~6–22s" },
+  { slug: "ethereum-to-zksync", from: "ethereum", to: "zksync", eta: "~6–20s" },
+  { slug: "base-to-unichain", from: "base", to: "unichain", eta: "~3–12s" },
+  { slug: "base-to-sonic", from: "base", to: "sonic", eta: "~5–18s" },
+  { slug: "ethereum-to-berachain", from: "ethereum", to: "berachain", eta: "~6–20s" },
+  { slug: "base-to-hyperevm", from: "base", to: "hyperevm", eta: "~5–20s" },
+  { slug: "ethereum-to-monad", from: "ethereum", to: "monad", eta: "~5–18s" },
+  { slug: "base-to-ink", from: "base", to: "ink", eta: "~3–12s" },
+  { slug: "base-to-soneium", from: "base", to: "soneium", eta: "~4–15s" },
+  { slug: "ethereum-to-mantle", from: "ethereum", to: "mantle", eta: "~6–20s" },
+  { slug: "ethereum-to-gnosis", from: "ethereum", to: "gnosis", eta: "~6–20s" }
 ]);
 
 const BRIDGE_SEO_BY_SLUG = new Map(BRIDGE_SEO_CORRIDORS.map((c) => [c.slug, c]));
@@ -3105,8 +3155,50 @@ tr:last-child td{border-bottom:0}
 .corridor{display:flex;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px 14px;color:var(--text);font-size:13.5px;font-weight:600}
 .corridor:hover{border-color:var(--amber);text-decoration:none}
 .corridor span{font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:400}
+.funnel{border-radius:12px;padding:18px 20px;margin:0 0 24px;border:1px solid var(--line2);background:var(--panel)}
+.funnel.poly{border-color:rgba(242,180,92,.45);background:linear-gradient(135deg,rgba(242,180,92,.11),rgba(12,17,24,.96) 65%)}
+.funnel.sol{border-color:rgba(105,230,180,.42);background:linear-gradient(135deg,rgba(105,230,180,.10),rgba(12,17,24,.96) 65%)}
+.funnel-tag{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px;color:var(--amber)}
+.funnel.sol .funnel-tag{color:var(--mint)}
+.funnel h2{margin:0 0 8px;font-size:19px}
+.funnel p{margin:0 0 14px;color:var(--muted);max-width:68ch;font-size:14.5px}
+.funnel .cta-row{margin:0}
+.faq-list{display:grid;gap:12px;margin:0 0 26px}
+.faq-item{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.faq-item h3{margin:0 0 6px;font-size:15.5px;color:var(--text)}
+.faq-item p{margin:0;font-size:14px;color:var(--muted)}
 .foot{margin-top:46px;padding-top:20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
 `;
+
+function getRelatedBridgeCorridors(corridor, limit = 8) {
+  const picked = [];
+  const seen = new Set([corridor.slug]);
+  const add = (c) => {
+    if (!c || seen.has(c.slug) || picked.length >= limit) return;
+    seen.add(c.slug);
+    picked.push(c);
+  };
+  // 1) Reverse corridor first if available
+  add(BRIDGE_SEO_CORRIDORS.find((c) => c.from === corridor.to && c.to === corridor.from));
+  // 2) Same destination or same origin corridors (up to limit - 2 so circular links fit)
+  const sharedCap = Math.max(1, limit - 2);
+  for (const c of BRIDGE_SEO_CORRIDORS) {
+    if (picked.length >= sharedCap) break;
+    if (c.to === corridor.to || c.from === corridor.from) add(c);
+  }
+  for (const c of BRIDGE_SEO_CORRIDORS) {
+    if (picked.length >= sharedCap) break;
+    if (c.from === corridor.to || c.to === corridor.from) add(c);
+  }
+  // 3) Next 2 corridors in circular order to guarantee full 40-page crawl connectivity
+  const idx = BRIDGE_SEO_CORRIDORS.findIndex((c) => c.slug === corridor.slug);
+  if (idx >= 0) {
+    for (let step = 1; step <= BRIDGE_SEO_CORRIDORS.length && picked.length < limit; step++) {
+      add(BRIDGE_SEO_CORRIDORS[(idx + step) % BRIDGE_SEO_CORRIDORS.length]);
+    }
+  }
+  return picked;
+}
 
 function renderBridgeSeoPage(corridor, origin) {
   const from = BRIDGE_SEO_CHAIN_META[corridor.from];
@@ -3171,12 +3263,60 @@ function renderBridgeSeoPage(corridor, origin) {
     )
     .join("\n");
 
-  const otherCorridorsHtml = BRIDGE_SEO_CORRIDORS.filter((c) => c.slug !== corridor.slug)
+  const otherCorridorsHtml = getRelatedBridgeCorridors(corridor, 8)
     .map((c) => {
       const cf = BRIDGE_SEO_CHAIN_META[c.from];
       const ct = BRIDGE_SEO_CHAIN_META[c.to];
       return `<a class="corridor" href="/bridge/${escHtml(c.slug)}">${escHtml(cf.name)} → ${escHtml(ct.name)}<span>${escHtml(c.eta)}</span></a>`;
     })
+    .join("\n");
+
+  let funnelBannerHtml = "";
+  if (corridor.to === "polygon") {
+    funnelBannerHtml = `
+    <section class="funnel poly" aria-label="Polymarket Polygon trading funnel">
+      <span class="funnel-tag">Polymarket Polygon Deposit · Sharp CLOB V2</span>
+      <h2>Funding Polymarket from ${escHtml(from.name)}?</h2>
+      <p>Bridge USDC to Polygon in ${escHtml(corridor.eta)}, then deploy straight into Polymarket prediction markets on Sharp CLOB V2 — follow verified smart-money whales or hedge event exposure with perps.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://sharp.monis.dpdns.org/copy-whales" rel="noopener noreferrer">Copy Polymarket Whales on Sharp</a>
+        <a class="btn" href="https://sharp.monis.dpdns.org/?tab=perps" rel="noopener noreferrer">Trade Polymarket &amp; Perps</a>
+      </div>
+    </section>`;
+  } else if (corridor.to === "solana") {
+    funnelBannerHtml = `
+    <section class="funnel sol" aria-label="Solana Rug-Shield swap funnel">
+      <span class="funnel-tag">Solana Arrival · Rug-Shield Protection</span>
+      <h2>Swapping on Solana After Bridging from ${escHtml(from.name)}?</h2>
+      <p>Protect newly bridged Solana USDC or SOL with MoniSwap Rug-Shield — automatic mint-authority, freeze-authority, and honeypot checks before every Jupiter Ultra swap (transparent 40 bps non-custodial fee).</p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://swap.monis.dpdns.org/" rel="noopener noreferrer">Open Solana Rug-Shield Swap</a>
+      </div>
+    </section>`;
+  }
+
+  const faqItems = [
+    {
+      q: `How fast is bridging from ${from.name} to ${to.name}?`,
+      a: `Typical ${from.name} to ${to.name} settlement takes ${corridor.eta} depending on token liquidity and solver fill speed. AgentRoute compares Relay.link, ${isCrossVm ? "deBridge DLN, Mayan Swift, and LI.FI" : "Across Protocol, deBridge DLN, Mayan Swift, and LI.FI"} in parallel so you can route through the fastest or highest-output quote.`
+    },
+    {
+      q: "Is AgentRoute non-custodial?",
+      a: `Yes. AgentRoute never holds private keys, deposits, or user funds. Every ${from.name} to ${to.name} bridge route returns unsigned wallet calldata or Solana transaction bytes that you verify and sign directly in your own wallet with zero KYC and zero API keys.`
+    },
+    {
+      q: `What fees apply when bridging ${from.name} to ${to.name}?`,
+      a: `AgentRoute applies a transparent 25 bps (0.25%) non-custodial bridge fee (20–40 bps across swap and bridge rails, routed to EVM fee receiver ${EVM_FEE_RECEIVER}) plus standard network gas and solver fees already reflected in the quoted output.`
+    }
+  ];
+
+  const faqHtml = faqItems
+    .map(
+      (item) => `<article class="faq-item">
+        <h3>${escHtml(item.q)}</h3>
+        <p>${escHtml(item.a)}</p>
+      </article>`
+    )
     .join("\n");
 
   const jsonLd = {
@@ -3188,6 +3328,19 @@ function renderBridgeSeoPage(corridor, origin) {
     url: canonical,
     description,
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }
+  };
+
+  const faqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqItems.map((item) => ({
+      "@type": "Question",
+      name: item.q,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: item.a
+      }
+    }))
   };
 
   return `<!doctype html>
@@ -3209,6 +3362,7 @@ function renderBridgeSeoPage(corridor, origin) {
   <meta name="twitter:description" content="${escHtml(description)}">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script type="application/ld+json">${safeJsonLd(jsonLd)}</script>
+  <script type="application/ld+json">${safeJsonLd(faqJsonLd)}</script>
   <style>${BRIDGE_SEO_CSS}</style>
 </head>
 <body>
@@ -3235,6 +3389,7 @@ function renderBridgeSeoPage(corridor, origin) {
       <div class="kpi"><b>${isCrossVm ? "4 Active Rails" : "5 Active Rails"}</b><span>Parallel Comparison</span></div>
       <div class="kpi"><b>${escHtml(from.popular)}</b><span>Top Tokens</span></div>
     </section>
+    ${funnelBannerHtml}
     <div class="codebox">
       <span class="lbl">CLI / Agent Quickstart (Copy &amp; Run)</span>
       <code>${escHtml(cliSnippet)}</code>
@@ -3262,8 +3417,12 @@ function renderBridgeSeoPage(corridor, origin) {
         </table>
       </div>
     </section>
-    <h2>Explore Other Popular Bridge Corridors</h2>
-    <nav class="grid" aria-label="Other cross-chain bridge corridors">
+    <h2>Frequently Asked Questions</h2>
+    <section class="faq-list" aria-label="Bridge corridor FAQ">
+      ${faqHtml}
+    </section>
+    <h2>Related Bridge Corridors</h2>
+    <nav class="grid" aria-label="Related cross-chain bridge corridors">
       ${otherCorridorsHtml}
     </nav>
     <footer class="foot">
@@ -3287,7 +3446,7 @@ function renderBridgeNotFoundPage(rawSlug, origin) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bridge Corridor Not Found | AgentRoute</title>
-  <meta name="description" content="Explore AgentRoute's 12 curated cross-chain bridge corridors or launch any of 59 chains in the live quoter.">
+  <meta name="description" content="Explore AgentRoute's ${BRIDGE_SEO_CORRIDORS.length} curated cross-chain bridge corridors or launch any of 59 chains in the live quoter.">
   <link rel="canonical" href="${escHtml(origin)}/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>${BRIDGE_SEO_CSS}</style>
@@ -3300,7 +3459,7 @@ function renderBridgeNotFoundPage(rawSlug, origin) {
   <main class="wrap">
     <span class="eyebrow">404 · Corridor Not Found</span>
     <h1>Bridge corridor not found</h1>
-    <p class="lede">No curated landing page exists for <code>${escHtml(rawSlug || "(empty)")}</code>. Open the live 59-chain quoter for any pair or pick one of our 12 flagship corridors below.</p>
+    <p class="lede">No curated landing page exists for <code>${escHtml(rawSlug || "(empty)")}</code>. Open the live 59-chain quoter for any pair or pick one of our ${BRIDGE_SEO_CORRIDORS.length} curated corridors below.</p>
     <div class="cta-row"><a class="btn primary" href="/?mode=bridge">⚡ Open 59-Chain Bridge Quoter</a></div>
     <nav class="grid" aria-label="Curated bridge corridors">${links}</nav>
   </main>
@@ -3717,7 +3876,7 @@ export default {
         }
         return htmlResponse(renderBridgeSeoPage(corridor, origin), 200);
       }
-      if (path === "/favicon.svg") {
+      if (path === "/favicon.svg" || path === "/favicon.ico") {
         return new Response(FAVICON, {
           status: 200,
           headers: corsHeaders({ "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" })
@@ -3984,6 +4143,8 @@ export default {
 
 export {
   ACROSS_FEE_BPS,
+  BRIDGE_SEO_CHAIN_META,
+  BRIDGE_SEO_CORRIDORS,
   CHAINS,
   CHAIN_KEYS,
   COW_CHAINS,
@@ -4004,6 +4165,7 @@ export {
   PARASWAP_FEE_BPS,
   PARASWAP_PARTNER,
   RELAY_FEE_BPS,
+  RELAY_KNOWN_CHAINS,
   SOL_FEE_RECEIVER,
   VERSION,
   ZEROX_FEE_BPS,
