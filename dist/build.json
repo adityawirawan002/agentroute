@@ -1,11 +1,11 @@
 {
   "name": "agentroute",
   "version": "2.3.0",
-  "builtAt": "2026-12-17T17:15:24.832Z",
+  "builtAt": "2026-12-25T18:35:08.977Z",
   "file": "dist/worker.mjs",
-  "bytes": 265968,
-  "kb": 259.7,
-  "sha256": "8d0f869afbdb584e76602ff1b5ab57170169e74b675b09e9adbf87177c1c5462",
+  "bytes": 269240,
+  "kb": 262.9,
+  "sha256": "1bf2b72c7b8c012c5bf26295a0581c4e2609cd0fc03aefc22e3103dd3b43365e",
   "exportsFetch": true,
   "zeroRuntimeDependencies": true,
   "endpoints": [
@@ -47,8 +47,8 @@
   ],
   "mcpTools": 8,
   "sourceBytes": {
-    "worker": 166914,
-    "page": 52348,
+    "worker": 167583,
+    "page": 54839,
     "openapi": 39370,
     "server": 556
   }

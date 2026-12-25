@@ -708,6 +708,13 @@ test("landing page is dark, complete, and contains the live quoter", async (t) =
   assert.match(html, /0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C/);
   assert.match(html, /6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV/);
   assert.match(html, /mcp-remote/);
+  assert.match(html, /@moni73\/swap-widget/);
+  assert.match(html, /npx @moni73\/swap-widget/);
+  assert.match(html, /https:\/\/adityawirawan002\.github\.io\/cross-chain-swap-widget\//);
+  assert.match(html, /https:\/\/sharp\.monis\.dpdns\.org\/\?tab=copy/);
+  assert.match(html, /npx @moni73\/sharp-poly-cli/);
+  assert.match(html, /https:\/\/swap\.monis\.dpdns\.org\//);
+  assert.match(html, /npx @moni73\/solana-rug-swap-mcp/);
   assert.doesNotMatch(html, /__PAGE_HTML__/);
 });
 
@@ -737,6 +744,12 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   assert.match(llmsText, /20 bps/);
   assert.match(llmsText, /\/api\/bridge\/quote/);
   assert.match(llmsText, /\/api\/mev-quote/);
+  assert.match(llmsText, /npx @moni73\/swap-widget/);
+  assert.match(llmsText, /https:\/\/adityawirawan002\.github\.io\/cross-chain-swap-widget\//);
+  assert.match(llmsText, /https:\/\/sharp\.monis\.dpdns\.org\/\?tab=copy/);
+  assert.match(llmsText, /npx @moni73\/sharp-poly-cli/);
+  assert.match(llmsText, /https:\/\/swap\.monis\.dpdns\.org\//);
+  assert.match(llmsText, /npx @moni73\/solana-rug-swap-mcp/);
 
   const fees = await callJson("/api/fees");
   assert.equal(fees.body.evm.bps, 20);

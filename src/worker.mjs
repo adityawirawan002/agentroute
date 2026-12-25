@@ -3423,7 +3423,11 @@ export default {
       if (path === "/llms.txt") {
         return textResponse(
           llmsTxt(origin) +
-          `\n## Agent Discovery\n- Official MCP Registry: org.dpdns.monis/agentroute\n- npm stdio bridge: npx -y moni-agentroute-mcp\n- A2A 0.3.0 Agent Card: ${origin}/.well-known/agent-card.json\n`
+          `\n## Embeddable Widget & Companion Tools\n` +
+          `- Drop-in 1-Line Swap Widget (<moni-swap-widget>): npx @moni73/swap-widget | Live Demo: https://adityawirawan002.github.io/cross-chain-swap-widget/ | GitHub: https://github.com/adityawirawan002/cross-chain-swap-widget\n` +
+          `- Sharp Polymarket CLOB V2 & Copy Whales: https://sharp.monis.dpdns.org/?tab=copy | CLI/MCP: npx @moni73/sharp-poly-cli (io.github.adityawirawan002/sharp-polymarket)\n` +
+          `- Solana Rug-Shield Swap: https://swap.monis.dpdns.org/ | MCP: npx @moni73/solana-rug-swap-mcp (io.github.adityawirawan002/solana-rug-swap)\n` +
+          `\n## Agent Discovery\n- Official MCP Registry: io.github.adityawirawan002/agentroute (org.dpdns.monis/agentroute)\n- npm stdio bridge: npx -y moni-agentroute-mcp\n- A2A 0.3.0 Agent Card: ${origin}/.well-known/agent-card.json\n`
         );
       }
       if (path === "/openapi.json") {

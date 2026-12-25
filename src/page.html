@@ -479,6 +479,34 @@ footer a{color:var(--muted)}
       </div>
     </section>
 
+    <section class="section" id="widget">
+      <div class="section-head">
+        <h2>Embed in 1 Line (<code>@moni73/swap-widget</code>).</h2>
+        <p>Drop a zero-dependency 59-chain non-custodial <code>&lt;moni-swap-widget&gt;</code> into any site or run the CLI locally. No API key, no signup, no custody.</p>
+      </div>
+      <div class="mcp-grid">
+        <div class="mcp-copy">
+          <p>Wraps AgentRoute's 10 live DEX &amp; bridge rails in a self-contained Shadow DOM Web Component with EVM (<code>window.ethereum</code>) and Solana (<code>window.solana</code>) wallet handoff.</p>
+          <ul>
+            <li><b>Live Demo:</b> <a href="https://adityawirawan002.github.io/cross-chain-swap-widget/" target="_blank" rel="noopener">adityawirawan002.github.io/cross-chain-swap-widget</a></li>
+            <li><b>CLI &amp; Package:</b> <code>npx @moni73/swap-widget</code> · <a href="https://github.com/adityawirawan002/cross-chain-swap-widget" target="_blank" rel="noopener">GitHub</a></li>
+            <li><b>Companion Rails:</b> <a href="https://sharp.monis.dpdns.org/?tab=copy" target="_blank" rel="noopener">Sharp Polymarket CLOB V2</a> (<code>npx @moni73/sharp-poly-cli</code>) · <a href="https://swap.monis.dpdns.org/" target="_blank" rel="noopener">Solana Rug-Shield Swap</a> (<code>npx @moni73/solana-rug-swap-mcp</code>)</li>
+          </ul>
+        </div>
+        <div>
+          <article class="card">
+            <h3>HTML 1-Line Embed</h3>
+            <pre class="code" id="cfg-widget-html">&lt;script type="module" src="https://unpkg.com/@moni73/swap-widget@1.0.0/src/widget.js"&gt;&lt;/script&gt;
+&lt;moni-swap-widget theme="dark" default-chain="base" default-in="ETH" default-out="USDC" default-amount="0.01"&gt;&lt;/moni-swap-widget&gt;</pre>
+            <div class="copy-row"><button class="copy-btn" data-copy="cfg-widget-html" type="button">COPY</button></div>
+            <p style="margin:12px 0 6px;font-size:12px;color:var(--dim)">Or launch the developer CLI directly:</p>
+            <pre class="code" id="cfg-widget-cli">npx @moni73/swap-widget</pre>
+            <div class="copy-row"><button class="copy-btn" data-copy="cfg-widget-cli" type="button">COPY</button></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="fees">
       <div class="section-head">
         <h2>Transparent by construction.</h2>
@@ -525,7 +553,7 @@ footer a{color:var(--muted)}
 
   <footer>
     <span>AgentRoute v2.0 · 59 chains · free to call · fee-on-execution</span>
-    <span><a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="/.well-known/mcp.json">MCP</a> · <a href="/api/health">Health</a> · <a href="/api/bridge/chains">59 Chains</a> · <a href="https://glama.ai/mcp/connectors/io.github.adityawirawan002/agentroute" rel="noopener">Glama MCP</a> · <a href="https://glama.ai/mcp/connectors/org.dpdns.monis/agentroute" rel="noopener">Registry</a> · <a href="https://tools.monis.dpdns.org" rel="noopener">MoniTools</a> · <a href="https://swap.monis.dpdns.org" rel="noopener">moni-swap</a></span>
+    <span><a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="/.well-known/mcp.json">MCP</a> · <a href="/api/health">Health</a> · <a href="/api/bridge/chains">59 Chains</a> · <a href="https://adityawirawan002.github.io/cross-chain-swap-widget/" rel="noopener">Swap Widget</a> · <a href="https://sharp.monis.dpdns.org/?tab=copy" rel="noopener">Sharp Polymarket CLOB V2</a> · <a href="https://swap.monis.dpdns.org/" rel="noopener">Solana Rug-Shield Swap</a> · <a href="https://glama.ai/mcp/connectors/io.github.adityawirawan002/agentroute" rel="noopener">Glama MCP</a> · <a href="https://glama.ai/mcp/connectors/org.dpdns.monis/agentroute" rel="noopener">Registry</a> · <a href="https://tools.monis.dpdns.org" rel="noopener">MoniTools</a></span>
   </footer>
 </div>
 
