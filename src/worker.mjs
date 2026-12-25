@@ -354,6 +354,14 @@ const SECURITY_HEADERS = {
   "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 
+const OG_SVG_HEADERS = {
+  "content-type": "image/svg+xml; charset=utf-8",
+  "cache-control": "public, max-age=300",
+  "content-security-policy": "default-src 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer"
+};
+
 class ApiError extends Error {
   constructor(status, code, message, details) {
     super(message);
@@ -3204,6 +3212,7 @@ function renderBridgeSeoPage(corridor, origin) {
   const to = BRIDGE_SEO_CHAIN_META[corridor.to];
   const isCrossVm = from.vm !== to.vm;
   const canonical = `${origin}/bridge/${corridor.slug}`;
+  const ogImage = `${origin}/og/bridge/${corridor.slug}.svg`;
   const liveQuoteHref = `/?mode=bridge&fromChain=${encodeURIComponent(from.key)}&toChain=${encodeURIComponent(to.key)}&tokenIn=USDC&amount=100`;
   const title = `Bridge ${from.name} to ${to.name} (USDC, ${from.native}) — Compare 5 Rails | AgentRoute`;
   const description = `Compare live non-custodial ${from.name} to ${to.name} bridge quotes across Relay, Across, deBridge DLN, Mayan Swift, and LI.FI with a transparent 25 bps (0.25%) protocol fee. Zero API keys, zero KYC.`;
@@ -3356,9 +3365,13 @@ function renderBridgeSeoPage(corridor, origin) {
   <meta property="og:type" content="website">
   <meta property="og:url" content="${escHtml(canonical)}">
   <meta property="og:site_name" content="AgentRoute">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="${escHtml(ogImage)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escHtml(title)}">
   <meta name="twitter:description" content="${escHtml(description)}">
+  <meta name="twitter:image" content="${escHtml(ogImage)}">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script type="application/ld+json">${safeJsonLd(jsonLd)}</script>
   <script type="application/ld+json">${safeJsonLd(faqJsonLd)}</script>
@@ -3464,6 +3477,232 @@ function renderBridgeNotFoundPage(rawSlug, origin) {
   </main>
 </body>
 </html>`;
+}
+
+function resolveOgBridgeChain(rawKey) {
+  const key = String(rawKey || "").trim().toLowerCase();
+  if (!key) return null;
+  const meta = BRIDGE_SEO_CHAIN_META[key];
+  if (meta) return meta;
+  const relay = RELAY_KNOWN_CHAINS[key];
+  if (relay) {
+    return {
+      key: relay.key,
+      name: relay.name,
+      id: String(relay.id),
+      vm: String(relay.vmType || "evm").toUpperCase(),
+      native: relay.nativeSymbol || "ETH",
+      popular: `USDC, ${relay.nativeSymbol || "ETH"}`
+    };
+  }
+  return null;
+}
+
+function renderOgDefaultSvg() {
+  const headline1 = escHtml("59-Chain Non-Custodial");
+  const headline2Accent = escHtml("Swap & Bridge");
+  const headline2Tail = escHtml(" Router");
+  const subhead = escHtml("AgentRoute · 59-Chain Non-Custodial Swap & Bridge · 10 Live Execution Rails");
+  const ver = escHtml(`v${VERSION}`);
+  const domain = escHtml("route.monis.dpdns.org");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="AgentRoute 59-Chain Non-Custodial Swap &amp; Bridge">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07090c"/>
+      <stop offset="58%" stop-color="#0c121b"/>
+      <stop offset="100%" stop-color="#13110c"/>
+    </linearGradient>
+    <radialGradient id="amberGlow" cx="84%" cy="16%" r="52%">
+      <stop offset="0%" stop-color="#f2b45c" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#f2b45c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mintGlow" cx="14%" cy="86%" r="44%">
+      <stop offset="0%" stop-color="#69e6b4" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#69e6b4" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#1e2a38" stroke-width="1" opacity="0.5"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect width="1200" height="630" fill="url(#amberGlow)"/>
+  <rect width="1200" height="630" fill="url(#mintGlow)"/>
+  <rect x="36" y="36" width="1128" height="558" rx="22" fill="#0c1118" fill-opacity="0.9" stroke="#263547" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <g transform="translate(76, 72)">
+    <rect width="54" height="54" rx="14" fill="#101722" stroke="#2d3e52" stroke-width="1.5"/>
+    <path d="M14 38 L27 14 L40 38 M19 30 L35 30" fill="none" stroke="#f2b45c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="40" cy="17" r="4" fill="#69e6b4"/>
+    <text x="72" y="25" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="27" font-weight="700" letter-spacing="-0.02em">AgentRoute</text>
+    <text x="72" y="47" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13.5" letter-spacing="0.08em">NON-CUSTODIAL DEFI ROUTER · ${ver}</text>
+  </g>
+  <g transform="translate(840, 80)">
+    <rect width="284" height="38" rx="19" fill="#1c160d" stroke="#f2b45c" stroke-opacity="0.6" stroke-width="1.5"/>
+    <circle cx="22" cy="19" r="5" fill="#f2b45c"/>
+    <text x="38" y="24" fill="#f2b45c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" font-weight="700" letter-spacing="0.06em">10 LIVE EXECUTION RAILS</text>
+  </g>
+
+  <!-- Hero -->
+  <text x="76" y="226" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="60" font-weight="800" letter-spacing="-0.03em">${headline1}</text>
+  <text x="76" y="298" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="60" font-weight="800" letter-spacing="-0.03em"><tspan fill="#f2b45c">${headline2Accent}</tspan>${headline2Tail}</text>
+  <text x="76" y="352" fill="#9fb0c3" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="23" font-weight="500">${subhead}</text>
+
+  <!-- 3 Rail Tiles -->
+  <g transform="translate(76, 396)">
+    <rect width="330" height="106" rx="14" fill="#101722" stroke="#223042" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#f2b45c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="600" letter-spacing="0.1em">5 BRIDGE RAILS</text>
+    <text x="22" y="66" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="20" font-weight="700">EVM ↔ Solana · 59 Chains</text>
+    <text x="22" y="90" fill="#8b9aab" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="13.5">Relay · Across · deBridge · Mayan · LI.FI</text>
+  </g>
+  <g transform="translate(435, 396)">
+    <rect width="330" height="106" rx="14" fill="#101722" stroke="#223042" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#69e6b4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="600" letter-spacing="0.1em">DEX + MEV RAILS</text>
+    <text x="22" y="66" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="20" font-weight="700">Best-Rate Aggregation</text>
+    <text x="22" y="90" fill="#8b9aab" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="13.5">KyberSwap · ParaSwap · 0x · CoW · Jupiter</text>
+  </g>
+  <g transform="translate(794, 396)">
+    <rect width="330" height="106" rx="14" fill="#101722" stroke="#223042" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#8fb4ff" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="600" letter-spacing="0.1em">AGENT &amp; WALLET READY</text>
+    <text x="22" y="66" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="20" font-weight="700">Live Quotes &amp; Calldata</text>
+    <text x="22" y="90" fill="#8b9aab" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="13.5">REST + Free 8-Tool MCP · Zero KYC</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="76" y1="532" x2="1124" y2="532" stroke="#1e2a38" stroke-width="1"/>
+  <text x="76" y="566" fill="#f2b45c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="20" font-weight="600">${domain}</text>
+  <text x="1124" y="566" text-anchor="end" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" letter-spacing="0.08em">NO API KEY · ZERO KYC · NON-CUSTODIAL</text>
+</svg>`;
+}
+
+function renderOgBridgeSvg(rawSlug) {
+  const slug = String(rawSlug || "").trim().toLowerCase();
+  let corridor = BRIDGE_SEO_BY_SLUG.get(slug) || null;
+  let from = corridor ? BRIDGE_SEO_CHAIN_META[corridor.from] : null;
+  let to = corridor ? BRIDGE_SEO_CHAIN_META[corridor.to] : null;
+
+  if (!from || !to) {
+    const pairMatch = slug.match(/^([a-z0-9_-]+)-to-([a-z0-9_-]+)$/);
+    if (pairMatch) {
+      const f = resolveOgBridgeChain(pairMatch[1]);
+      const t = resolveOgBridgeChain(pairMatch[2]);
+      if (f && t && f.key !== t.key) {
+        from = f;
+        to = t;
+      }
+    }
+  }
+
+  const isValid = Boolean(from && to);
+  const fromName = isValid ? from.name : "59 Chains";
+  const toName = isValid ? to.name : "Any Rail";
+  const fromSub = isValid ? `${from.vm} · ${from.native} · ID ${from.id}` : "EVM · SOLANA · BITCOIN";
+  const toSub = isValid ? `${to.vm} · ${to.native} · ID ${to.id}` : "PARALLEL SOLVER COMPARE";
+  const etaLabel = corridor ? corridor.eta : (isValid ? "~5–25s" : "~3–25s");
+  const footerUrl = isValid ? `route.monis.dpdns.org/bridge/${from.key}-to-${to.key}` : "route.monis.dpdns.org";
+
+  let badgeText = "MULTI-CHAIN BRIDGE ROUTER · ZERO KYC";
+  let badgeColor = "#8fb4ff";
+  let badgeBg = "#111b2c";
+  if (isValid && to.key === "polygon") {
+    badgeText = "POLYMARKET POLYGON READY · USDC DEPOSIT RAIL";
+    badgeColor = "#f2b45c";
+    badgeBg = "#21190e";
+  } else if (isValid && to.key === "solana") {
+    badgeText = "SOLANA RUG-SHIELD · SWAP.MONIS.DPDNS.ORG";
+    badgeColor = "#69e6b4";
+    badgeBg = "#0f201b";
+  } else if (isValid) {
+    const isCrossVm = from.vm !== to.vm;
+    badgeText = isCrossVm ? "CROSS-VM BRIDGE · 4 LIVE SOLVER RAILS" : "LIVE PARALLEL BRIDGE COMPARE · 5 RAILS";
+    badgeColor = "#8fb4ff";
+    badgeBg = "#111b2c";
+  }
+
+  const fromFontSize = fromName.length > 12 ? 38 : 46;
+  const toFontSize = toName.length > 12 ? 38 : 46;
+  const safeFromName = escHtml(fromName);
+  const safeToName = escHtml(toName);
+  const safeFromSub = escHtml(fromSub);
+  const safeToSub = escHtml(toSub);
+  const safeEta = escHtml(etaLabel);
+  const safeBadge = escHtml(badgeText);
+  const safeSubtitle = escHtml("10 Non-Custodial Rails · Live Quotes & Calldata · Zero KYC");
+  const safeFooter = escHtml(footerUrl);
+  const safeTitleAria = escHtml(isValid ? `Bridge ${fromName} to ${toName} — AgentRoute` : "AgentRoute Cross-Chain Bridge");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="${safeTitleAria}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07090c"/>
+      <stop offset="56%" stop-color="#0c121b"/>
+      <stop offset="100%" stop-color="#111310"/>
+    </linearGradient>
+    <radialGradient id="accentGlow" cx="80%" cy="22%" r="52%">
+      <stop offset="0%" stop-color="${badgeColor}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="${badgeColor}" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#1e2a38" stroke-width="1" opacity="0.5"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect width="1200" height="630" fill="url(#accentGlow)"/>
+  <rect x="36" y="36" width="1128" height="558" rx="22" fill="#0c1118" fill-opacity="0.92" stroke="#263547" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <g transform="translate(76, 72)">
+    <rect width="52" height="52" rx="13" fill="#101722" stroke="#2d3e52" stroke-width="1.5"/>
+    <path d="M13.5 36.5 L26 13.5 L38.5 36.5 M18.5 29 L33.5 29" fill="none" stroke="#f2b45c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="38.5" cy="16.5" r="3.8" fill="#69e6b4"/>
+    <text x="68" y="24" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="25" font-weight="700" letter-spacing="-0.02em">AgentRoute</text>
+    <text x="68" y="45" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" letter-spacing="0.08em">CROSS-CHAIN BRIDGE CORRIDOR</text>
+  </g>
+
+  <!-- Corridor Special Badge -->
+  <g transform="translate(656, 78)">
+    <rect width="468" height="40" rx="20" fill="${badgeBg}" stroke="${badgeColor}" stroke-opacity="0.7" stroke-width="1.5"/>
+    <circle cx="24" cy="20" r="5.5" fill="${badgeColor}"/>
+    <text x="42" y="25" fill="${badgeColor}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13.5" font-weight="700" letter-spacing="0.06em">${safeBadge}</text>
+  </g>
+
+  <!-- FROM -> TO Visual Corridor Cards -->
+  <g transform="translate(76, 178)">
+    <rect width="420" height="176" rx="18" fill="#101722" stroke="#2b3c50" stroke-width="1.8"/>
+    <text x="28" y="40" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13.5" font-weight="600" letter-spacing="0.12em">ORIGIN CHAIN</text>
+    <text x="28" y="106" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="${fromFontSize}" font-weight="800" letter-spacing="-0.03em">${safeFromName}</text>
+    <text x="28" y="146" fill="#8fb4ff" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="600">${safeFromSub}</text>
+  </g>
+
+  <!-- Bridge Arrow + ETA Pill -->
+  <g transform="translate(514, 218)">
+    <rect x="18" y="0" width="136" height="34" rx="17" fill="#151d28" stroke="#2d3e52" stroke-width="1.2"/>
+    <text x="86" y="22" text-anchor="middle" fill="#f2b45c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" font-weight="700">${safeEta}</text>
+    <line x1="12" y1="62" x2="152" y2="62" stroke="${badgeColor}" stroke-width="4" stroke-linecap="round"/>
+    <path d="M138 48 L158 62 L138 76" fill="none" stroke="${badgeColor}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="86" y="104" text-anchor="middle" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" letter-spacing="0.08em">25 BPS FEE</text>
+  </g>
+
+  <g transform="translate(704, 178)">
+    <rect width="420" height="176" rx="18" fill="#101722" stroke="${badgeColor}" stroke-opacity="0.72" stroke-width="1.8"/>
+    <text x="28" y="40" fill="${badgeColor}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13.5" font-weight="600" letter-spacing="0.12em">DESTINATION CHAIN</text>
+    <text x="28" y="106" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="${toFontSize}" font-weight="800" letter-spacing="-0.03em">${safeToName}</text>
+    <text x="28" y="146" fill="#69e6b4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" font-weight="600">${safeToSub}</text>
+  </g>
+
+  <!-- Subtitle + Rail Strip -->
+  <text x="76" y="416" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="25" font-weight="600">${safeSubtitle}</text>
+  <text x="76" y="458" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16">Relay.link · Across Protocol · deBridge DLN · Mayan Swift · LI.FI · KyberSwap · ParaSwap · 0x · CoW · Jupiter</text>
+
+  <!-- Footer -->
+  <line x1="76" y1="532" x2="1124" y2="532" stroke="#1e2a38" stroke-width="1"/>
+  <text x="76" y="566" fill="#f2b45c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="19" font-weight="600">${safeFooter}</text>
+  <text x="1124" y="566" text-anchor="end" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14.5" letter-spacing="0.06em">NON-CUSTODIAL · ZERO KYC</text>
+</svg>`;
 }
 
 function sitemapXml(origin) {
@@ -3879,6 +4118,27 @@ export default {
         return new Response(FAVICON, {
           status: 200,
           headers: corsHeaders({ "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" })
+        });
+      }
+      if (path === "/og/default.svg") {
+        if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
+        return new Response(method === "HEAD" ? null : renderOgDefaultSvg(), {
+          status: 200,
+          headers: OG_SVG_HEADERS
+        });
+      }
+      const ogBridgeMatch = path.match(/^\/og\/bridge\/([^/]+)\.svg$/);
+      if (ogBridgeMatch) {
+        if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
+        let rawSlug = "";
+        try {
+          rawSlug = decodeURIComponent(ogBridgeMatch[1]);
+        } catch {
+          rawSlug = ogBridgeMatch[1];
+        }
+        return new Response(method === "HEAD" ? null : renderOgBridgeSvg(rawSlug), {
+          status: 200,
+          headers: OG_SVG_HEADERS
         });
       }
       if (path === "/robots.txt") {

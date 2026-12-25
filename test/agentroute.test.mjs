@@ -2296,3 +2296,89 @@ test("Wave 15A: 40 verified bridge corridors, >=43 sitemap URLs, FAQPage JSON-LD
   assert.equal(fav.status, 200);
   assert.match(fav.headers.get("content-type") || "", /image\/svg\+xml/);
 });
+
+test("dynamic 1200x630 SVG OG cards (/og/default.svg, /og/bridge/<from>-to-<to>.svg) and HTML meta tags", async () => {
+  // 1) Root / HTML exposes og:image, dimensions, and twitter:card summary_large_image
+  const home = await call("/");
+  assert.equal(home.status, 200);
+  const homeHtml = await home.text();
+  assert.match(homeHtml, /<meta property="og:image" content="https:\/\/route\.monis\.dpdns\.org\/og\/default\.svg">/);
+  assert.match(homeHtml, /<meta property="og:image:width" content="1200">/);
+  assert.match(homeHtml, /<meta property="og:image:height" content="630">/);
+  assert.match(homeHtml, /<meta name="twitter:card" content="summary_large_image">/);
+  assert.match(homeHtml, /<meta name="twitter:image" content="https:\/\/route\.monis\.dpdns\.org\/og\/default\.svg">/);
+
+  // 2) Corridor page HTML wires per-corridor SVG OG image
+  const b2pPage = await call("/bridge/base-to-polygon");
+  assert.equal(b2pPage.status, 200);
+  const b2pHtml = await b2pPage.text();
+  assert.match(b2pHtml, /<meta property="og:image" content="https:\/\/route\.monis\.dpdns\.org\/og\/bridge\/base-to-polygon\.svg">/);
+  assert.match(b2pHtml, /<meta property="og:image:width" content="1200">/);
+  assert.match(b2pHtml, /<meta property="og:image:height" content="630">/);
+  assert.match(b2pHtml, /<meta name="twitter:card" content="summary_large_image">/);
+  assert.match(b2pHtml, /<meta name="twitter:image" content="https:\/\/route\.monis\.dpdns\.org\/og\/bridge\/base-to-polygon\.svg">/);
+
+  // 3) GET & HEAD /og/default.svg
+  const defRes = await call("/og/default.svg");
+  assert.equal(defRes.status, 200);
+  assert.equal(defRes.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal(defRes.headers.get("cache-control"), "public, max-age=300");
+  assert.equal(defRes.headers.get("content-security-policy"), "default-src 'none'");
+  const defSvg = await defRes.text();
+  assert.match(defSvg, /width="1200" height="630" viewBox="0 0 1200 630"/);
+  assert.match(defSvg, /AgentRoute · 59-Chain Non-Custodial Swap &amp; Bridge · 10 Live Execution Rails/);
+  assert.match(defSvg, /route\.monis\.dpdns\.org/);
+
+  const defHead = await call("/og/default.svg", { method: "HEAD" });
+  assert.equal(defHead.status, 200);
+  assert.equal(defHead.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal(defHead.headers.get("content-security-policy"), "default-src 'none'");
+  assert.equal((await defHead.text()).length, 0);
+
+  // 4) GET & HEAD /og/bridge/base-to-polygon.svg (Polymarket Polygon badge)
+  const polyRes = await call("/og/bridge/base-to-polygon.svg");
+  assert.equal(polyRes.status, 200);
+  assert.equal(polyRes.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal(polyRes.headers.get("cache-control"), "public, max-age=300");
+  assert.equal(polyRes.headers.get("content-security-policy"), "default-src 'none'");
+  const polySvg = await polyRes.text();
+  assert.match(polySvg, /width="1200" height="630" viewBox="0 0 1200 630"/);
+  assert.match(polySvg, />Base</);
+  assert.match(polySvg, />Polygon</);
+  assert.match(polySvg, /POLYMARKET POLYGON READY/);
+  assert.match(polySvg, /10 Non-Custodial Rails · Live Quotes &amp; Calldata · Zero KYC/);
+  assert.match(polySvg, /route\.monis\.dpdns\.org\/bridge\/base-to-polygon/);
+
+  const polyHead = await call("/og/bridge/base-to-polygon.svg", { method: "HEAD" });
+  assert.equal(polyHead.status, 200);
+  assert.equal((await polyHead.text()).length, 0);
+
+  // 5) GET /og/bridge/base-to-solana.svg (Solana Rug-Shield badge)
+  const solRes = await call("/og/bridge/base-to-solana.svg");
+  assert.equal(solRes.status, 200);
+  const solSvg = await solRes.text();
+  assert.match(solSvg, />Base</);
+  assert.match(solSvg, />Solana</);
+  assert.match(solSvg, /SOLANA RUG-SHIELD/);
+  assert.doesNotMatch(solSvg, /POLYMARKET POLYGON/);
+
+  // 6) Supported uncurated pair (scroll-to-linea) works cleanly
+  const uncuratedRes = await call("/og/bridge/scroll-to-linea.svg");
+  assert.equal(uncuratedRes.status, 200);
+  const uncuratedSvg = await uncuratedRes.text();
+  assert.match(uncuratedSvg, />Scroll</);
+  assert.match(uncuratedSvg, />Linea</);
+
+  // 7) Unknown & hostile XSS corridor slugs gracefully fall back without echoing raw markup
+  const unknownRes = await call("/og/bridge/foo-to-bar.svg");
+  assert.equal(unknownRes.status, 200);
+  assert.equal(unknownRes.headers.get("content-security-policy"), "default-src 'none'");
+  const unknownSvg = await unknownRes.text();
+  assert.match(unknownSvg, />59 Chains</);
+  assert.match(unknownSvg, /10 Non-Custodial Rails · Live Quotes &amp; Calldata · Zero KYC/);
+
+  const xssRes = await call(`/og/bridge/${encodeURIComponent('<script>alert(1)</script>')}.svg`);
+  assert.equal(xssRes.status, 200);
+  const xssSvg = await xssRes.text();
+  assert.doesNotMatch(xssSvg, /<script>/i);
+});
