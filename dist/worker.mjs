@@ -347,7 +347,7 @@ const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "permissions-policy": "geolocation=(), microphone=(), camera=()",
-  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 
 class ApiError extends Error {
@@ -2965,8 +2965,302 @@ function robotsTxt(origin) {
   return `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`;
 }
 
+function escHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeJsonLd(obj) {
+  return JSON.stringify(obj)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+const BRIDGE_SEO_CHAIN_META = Object.freeze({
+  base: { key: "base", name: "Base", id: "8453", vm: "EVM", native: "ETH", popular: "USDC, ETH, cbBTC" },
+  arbitrum: { key: "arbitrum", name: "Arbitrum", id: "42161", vm: "EVM", native: "ETH", popular: "USDC, ETH, ARB" },
+  solana: { key: "solana", name: "Solana", id: "solana", vm: "SVM", native: "SOL", popular: "USDC, SOL, JUP" },
+  ethereum: { key: "ethereum", name: "Ethereum", id: "1", vm: "EVM", native: "ETH", popular: "USDC, ETH, WBTC" },
+  optimism: { key: "optimism", name: "Optimism", id: "10", vm: "EVM", native: "ETH", popular: "USDC, ETH, OP" },
+  polygon: { key: "polygon", name: "Polygon", id: "137", vm: "EVM", native: "POL", popular: "USDC, WETH, POL" }
+});
+
+const BRIDGE_SEO_CORRIDORS = Object.freeze([
+  { slug: "base-to-arbitrum", from: "base", to: "arbitrum", eta: "~3–12s" },
+  { slug: "solana-to-base", from: "solana", to: "base", eta: "~8–25s" },
+  { slug: "ethereum-to-base", from: "ethereum", to: "base", eta: "~5–18s" },
+  { slug: "base-to-solana", from: "base", to: "solana", eta: "~8–25s" },
+  { slug: "ethereum-to-arbitrum", from: "ethereum", to: "arbitrum", eta: "~5–18s" },
+  { slug: "arbitrum-to-base", from: "arbitrum", to: "base", eta: "~3–12s" },
+  { slug: "solana-to-ethereum", from: "solana", to: "ethereum", eta: "~12–35s" },
+  { slug: "ethereum-to-solana", from: "ethereum", to: "solana", eta: "~12–35s" },
+  { slug: "base-to-optimism", from: "base", to: "optimism", eta: "~3–12s" },
+  { slug: "base-to-polygon", from: "base", to: "polygon", eta: "~5–20s" },
+  { slug: "arbitrum-to-solana", from: "arbitrum", to: "solana", eta: "~8–25s" },
+  { slug: "polygon-to-base", from: "polygon", to: "base", eta: "~5–20s" }
+]);
+
+const BRIDGE_SEO_BY_SLUG = new Map(BRIDGE_SEO_CORRIDORS.map((c) => [c.slug, c]));
+
+const BRIDGE_SEO_CSS = `
+:root{--bg:#07090c;--panel:#0c1118;--panel2:#101722;--line:#1e2a38;--line2:#2a3a4d;--text:#e8eef6;--muted:#8b9aab;--dim:#7a889a;--amber:#f2b45c;--amber2:#ffd28a;--mint:#69e6b4;--blue:#8fb4ff;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15.5px;line-height:1.6;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(900px 480px at 80% -10%,rgba(242,180,92,.10),transparent 62%),radial-gradient(680px 440px at 8% 12%,rgba(105,230,180,.06),transparent 60%)}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 24px;border-bottom:1px solid var(--line);background:rgba(7,9,12,.88);backdrop-filter:blur(14px);flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--text);font-weight:700;font-size:17px;letter-spacing:-.02em}
+.brand:hover{text-decoration:none}
+.ver{font-family:var(--mono);font-size:11px;color:var(--dim);border:1px solid var(--line);padding:2px 6px;border-radius:4px}
+.nav{display:flex;gap:18px;align-items:center;flex-wrap:wrap;font-size:13.5px}
+.nav a{color:var(--muted)}
+.nav a:hover{color:var(--text);text-decoration:none}
+.wrap{max-width:1080px;margin:0 auto;padding:38px 24px 68px}
+.eyebrow{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mint);border:1px solid rgba(105,230,180,.28);background:rgba(105,230,180,.07);padding:4px 10px;border-radius:999px;margin-bottom:14px}
+h1{margin:0 0 14px;font-size:clamp(30px,4.5vw,48px);line-height:1.06;letter-spacing:-.035em}
+h1 em{font-style:normal;color:var(--amber)}
+h2{margin:34px 0 14px;font-size:20px;letter-spacing:-.02em}
+.lede{color:var(--muted);max-width:66ch;margin:0 0 24px;font-size:16px}
+.cta-row{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 24px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:8px;font-size:14px;font-weight:600;border:1px solid var(--line2);background:var(--panel2);color:var(--text)}
+.btn:hover{text-decoration:none;border-color:#445c78}
+.btn.primary{background:var(--amber);border-color:var(--amber);color:#181006}
+.btn.primary:hover{background:var(--amber2);border-color:var(--amber2)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 26px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi b{display:block;font-family:var(--mono);font-size:18px;color:var(--text)}
+.kpi span{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.codebox{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:14px 16px;margin:0 0 16px;overflow-x:auto}
+.codebox .lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);margin-bottom:6px;display:block}
+.codebox code{font-family:var(--mono);font-size:12.5px;color:var(--mint);white-space:pre}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:24px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);background:var(--panel2)}
+tr:last-child td{border-bottom:0}
+.pill{display:inline-block;font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid rgba(105,230,180,.3);color:var(--mint);background:rgba(105,230,180,.08)}
+.pill.evm{border-color:rgba(242,180,92,.32);color:var(--amber);background:rgba(242,180,92,.08)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:12px}
+.corridor{display:flex;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:11px 14px;color:var(--text);font-size:13.5px;font-weight:600}
+.corridor:hover{border-color:var(--amber);text-decoration:none}
+.corridor span{font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:400}
+.foot{margin-top:46px;padding-top:20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+`;
+
+function renderBridgeSeoPage(corridor, origin) {
+  const from = BRIDGE_SEO_CHAIN_META[corridor.from];
+  const to = BRIDGE_SEO_CHAIN_META[corridor.to];
+  const isCrossVm = from.vm !== to.vm;
+  const canonical = `${origin}/bridge/${corridor.slug}`;
+  const liveQuoteHref = `/?mode=bridge&fromChain=${encodeURIComponent(from.key)}&toChain=${encodeURIComponent(to.key)}&tokenIn=USDC&amount=100`;
+  const title = `Bridge ${from.name} to ${to.name} (USDC, ${from.native}) — Compare 5 Rails | AgentRoute`;
+  const description = `Compare live non-custodial ${from.name} to ${to.name} bridge quotes across Relay, Across, deBridge DLN, Mayan Swift, and LI.FI with a transparent 25 bps (0.25%) protocol fee. Zero API keys, zero KYC.`;
+  const cliSnippet = `npx @moni73/swap-widget bridge --from ${from.key} --to ${to.key} --token USDC --amount 100`;
+  const curlSnippet = `curl "${origin}/api/bridge/compare?originChain=${from.key}&destinationChain=${to.key}&originCurrency=USDC&destinationCurrency=USDC&amount=100"`;
+
+  const rails = [
+    {
+      name: "Relay.link",
+      coverage: "59 chains (EVM & Solana)",
+      active: true,
+      strength: "Ultra-fast solver fills with native gas sponsorship and instant quote-to-calldata.",
+      fee: "25 bps (0.25%)"
+    },
+    {
+      name: "Across Protocol",
+      coverage: "EVM L1 & L2 intents",
+      active: !isCrossVm,
+      strength: isCrossVm
+        ? "EVM-to-EVM intent rail (used automatically for EVM corridors; cross-VM routes use Relay, deBridge, Mayan, LI.FI)."
+        : "Canonical optimistic intent fills with tight USDC/ETH spreads across Ethereum & L2s.",
+      fee: "25 bps (0.25%)"
+    },
+    {
+      name: "deBridge DLN",
+      coverage: "EVM ↔ Solana & EVM ↔ EVM",
+      active: true,
+      strength: "0-TVL cross-chain limit-order network with deterministic settlement across VMs.",
+      fee: "25 bps (0.25%)"
+    },
+    {
+      name: "Mayan Swift",
+      coverage: "Solana ↔ EVM & EVM ↔ EVM",
+      active: true,
+      strength: "Wormhole-backed Swift auction fills optimized for Solana ↔ EVM USDC & native transfers.",
+      fee: "25 bps (0.25%)"
+    },
+    {
+      name: "LI.FI",
+      coverage: "Multi-bridge meta-aggregator",
+      active: true,
+      strength: "Meta-route depth across Stargate, CCTP, Hop, and DEX legs for larger ticket sizes.",
+      fee: "25 bps (0.25%)"
+    }
+  ];
+
+  const railsHtml = rails
+    .map(
+      (r) => `<tr>
+        <td><strong>${escHtml(r.name)}</strong></td>
+        <td><span class="pill${r.active ? "" : " evm"}">${r.active ? "Active on Corridor" : "EVM Rail"}</span></td>
+        <td>${escHtml(r.coverage)}</td>
+        <td style="color:var(--muted)">${escHtml(r.strength)}</td>
+        <td style="font-family:var(--mono);white-space:nowrap">${escHtml(r.fee)}</td>
+      </tr>`
+    )
+    .join("\n");
+
+  const otherCorridorsHtml = BRIDGE_SEO_CORRIDORS.filter((c) => c.slug !== corridor.slug)
+    .map((c) => {
+      const cf = BRIDGE_SEO_CHAIN_META[c.from];
+      const ct = BRIDGE_SEO_CHAIN_META[c.to];
+      return `<a class="corridor" href="/bridge/${escHtml(c.slug)}">${escHtml(cf.name)} → ${escHtml(ct.name)}<span>${escHtml(c.eta)}</span></a>`;
+    })
+    .join("\n");
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: `AgentRoute — Bridge ${from.name} to ${to.name}`,
+    applicationCategory: "FinanceApplication",
+    operatingSystem: "Web",
+    url: canonical,
+    description,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }
+  };
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escHtml(title)}</title>
+  <meta name="description" content="${escHtml(description)}">
+  <meta name="theme-color" content="#07090c">
+  <link rel="canonical" href="${escHtml(canonical)}">
+  <meta property="og:title" content="${escHtml(title)}">
+  <meta property="og:description" content="${escHtml(description)}">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="${escHtml(canonical)}">
+  <meta property="og:site_name" content="AgentRoute">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="${escHtml(title)}">
+  <meta name="twitter:description" content="${escHtml(description)}">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script type="application/ld+json">${safeJsonLd(jsonLd)}</script>
+  <style>${BRIDGE_SEO_CSS}</style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">AgentRoute <span class="ver">v${escHtml(VERSION)}</span></a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/">Live Quoter</a>
+      <a href="/openapi.json">OpenAPI</a>
+      <a href="/llms.txt">MCP &amp; LLMs</a>
+      <a href="/sitemap.xml">Corridors</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <span class="eyebrow">Cross-Chain Bridge Corridor · ${escHtml(from.vm)} → ${escHtml(to.vm)}</span>
+    <h1>Bridge <em>${escHtml(from.name)}</em> to <em>${escHtml(to.name)}</em></h1>
+    <p class="lede">Compare live non-custodial ${escHtml(from.name)} → ${escHtml(to.name)} quotes in parallel across Relay, Across, deBridge DLN, Mayan Swift, and LI.FI. AgentRoute builds unsigned wallet calldata with a transparent <strong>25 bps (0.25%)</strong> non-custodial protocol fee — no custody, no KYC, no API key required.</p>
+    <div class="cta-row">
+      <a class="btn primary" href="${liveQuoteHref}">⚡ Open Live ${escHtml(from.name)} → ${escHtml(to.name)} Bridge Quote</a>
+      <a class="btn" href="/api/bridge/compare?originChain=${encodeURIComponent(from.key)}&amp;destinationChain=${encodeURIComponent(to.key)}&amp;originCurrency=USDC&amp;destinationCurrency=USDC&amp;amount=100">View Live JSON Compare</a>
+    </div>
+    <section class="kpis" aria-label="Corridor summary">
+      <div class="kpi"><b>${escHtml(corridor.eta)}</b><span>Typical Settlement</span></div>
+      <div class="kpi"><b>25 bps (0.25%)</b><span>Non-Custodial Fee</span></div>
+      <div class="kpi"><b>${isCrossVm ? "4 Active Rails" : "5 Active Rails"}</b><span>Parallel Comparison</span></div>
+      <div class="kpi"><b>${escHtml(from.popular)}</b><span>Top Tokens</span></div>
+    </section>
+    <div class="codebox">
+      <span class="lbl">CLI / Agent Quickstart (Copy &amp; Run)</span>
+      <code>${escHtml(cliSnippet)}</code>
+    </div>
+    <div class="codebox">
+      <span class="lbl">REST API Live Comparison</span>
+      <code>${escHtml(curlSnippet)}</code>
+    </div>
+    <h2>Supported ${escHtml(from.name)} → ${escHtml(to.name)} Bridge Rails</h2>
+    <section class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Protocol Rail</th>
+              <th>Corridor Status</th>
+              <th>Coverage</th>
+              <th>Execution Notes</th>
+              <th>Protocol Fee</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${railsHtml}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <h2>Explore Other Popular Bridge Corridors</h2>
+    <nav class="grid" aria-label="Other cross-chain bridge corridors">
+      ${otherCorridorsHtml}
+    </nav>
+    <footer class="foot">
+      <span>AgentRoute v${escHtml(VERSION)} · Non-custodial 59-chain cross-chain bridge &amp; DEX aggregator. EVM fee receiver: 0x9FEBfE0faE405d8A150E4734bf65B02565B28D3C.</span>
+      <span><a href="/">Home</a> · <a href="/robots.txt">robots.txt</a> · <a href="/sitemap.xml">sitemap.xml</a> · <a href="https://sharp.monis.dpdns.org/" rel="noopener">Sharp Polymarket</a></span>
+    </footer>
+  </main>
+</body>
+</html>`;
+}
+
+function renderBridgeNotFoundPage(rawSlug, origin) {
+  const links = BRIDGE_SEO_CORRIDORS.map((c) => {
+    const cf = BRIDGE_SEO_CHAIN_META[c.from];
+    const ct = BRIDGE_SEO_CHAIN_META[c.to];
+    return `<a class="corridor" href="/bridge/${escHtml(c.slug)}">${escHtml(cf.name)} → ${escHtml(ct.name)}<span>${escHtml(c.eta)}</span></a>`;
+  }).join("\n");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bridge Corridor Not Found | AgentRoute</title>
+  <meta name="description" content="Explore AgentRoute's 12 curated cross-chain bridge corridors or launch any of 59 chains in the live quoter.">
+  <link rel="canonical" href="${escHtml(origin)}/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>${BRIDGE_SEO_CSS}</style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">AgentRoute <span class="ver">v${escHtml(VERSION)}</span></a>
+    <nav class="nav"><a href="/">Live Quoter</a><a href="/llms.txt">MCP &amp; LLMs</a></nav>
+  </header>
+  <main class="wrap">
+    <span class="eyebrow">404 · Corridor Not Found</span>
+    <h1>Bridge corridor not found</h1>
+    <p class="lede">No curated landing page exists for <code>${escHtml(rawSlug || "(empty)")}</code>. Open the live 59-chain quoter for any pair or pick one of our 12 flagship corridors below.</p>
+    <div class="cta-row"><a class="btn primary" href="/?mode=bridge">⚡ Open 59-Chain Bridge Quoter</a></div>
+    <nav class="grid" aria-label="Curated bridge corridors">${links}</nav>
+  </main>
+</body>
+</html>`;
+}
+
 function sitemapXml(origin) {
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n  <url><loc>${origin}/openapi.json</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n  <url><loc>${origin}/llms.txt</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n</urlset>\n`;
+  const bridgeUrls = BRIDGE_SEO_CORRIDORS.map(
+    (c) => `  <url><loc>${origin}/bridge/${c.slug}</loc><changefreq>daily</changefreq><priority>0.9</priority></url>`
+  ).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n${bridgeUrls}\n  <url><loc>${origin}/openapi.json</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n  <url><loc>${origin}/llms.txt</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n</urlset>\n`;
 }
 
 const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#07090c"/><path d="M14 42c8-18 16-18 24 0M14 22c8 18 16 18 24 0" fill="none" stroke="#f2b45c" stroke-width="4" stroke-linecap="round"/><circle cx="46" cy="32" r="5" fill="#69e6b4"/></svg>`;
@@ -3360,6 +3654,15 @@ export default {
         if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
         const page = PAGE_HTML.startsWith("__PAGE") ? "<!doctype html><title>AgentRoute</title><h1>AgentRoute</h1>" : PAGE_HTML;
         return htmlResponse(page);
+      }
+      if (path === "/bridge" || path.startsWith("/bridge/")) {
+        if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
+        const slug = path === "/bridge" ? "" : path.slice("/bridge/".length).toLowerCase();
+        const corridor = BRIDGE_SEO_BY_SLUG.get(slug);
+        if (!corridor) {
+          return htmlResponse(renderBridgeNotFoundPage(slug, origin), 404);
+        }
+        return htmlResponse(renderBridgeSeoPage(corridor, origin), 200);
       }
       if (path === "/favicon.svg") {
         return new Response(FAVICON, {

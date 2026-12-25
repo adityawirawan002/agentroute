@@ -2008,3 +2008,77 @@ test("v2.3 /api/health, /api/fees, /llms.txt, and MCP forward env safely without
   assert.equal(mcpBridge.body.result.isError, false);
   assert.equal(mcpBridge.body.result.structuredContent.protocol, "lifi");
 });
+
+test("programmatic bridge SEO pages, 404 invalid corridor, /robots.txt, and /sitemap.xml", async (t) => {
+  noFetch(t);
+
+  // 1) GET /bridge/solana-to-base
+  const solBase = await call("/bridge/solana-to-base");
+  assert.equal(solBase.status, 200);
+  assert.match(solBase.headers.get("content-type") || "", /text\/html/);
+  assert.match(solBase.headers.get("content-security-policy") || "", /cloudflareinsights\.com/);
+  const solBaseHtml = await solBase.text();
+  assert.match(solBaseHtml, /<title>Bridge Solana to Base/);
+  assert.match(solBaseHtml, /<link rel="canonical" href="https:\/\/route\.monis\.dpdns\.org\/bridge\/solana-to-base">/);
+  assert.match(solBaseHtml, /"@type":"WebApplication"/);
+  assert.match(solBaseHtml, /Relay\.link/);
+  assert.match(solBaseHtml, /Across Protocol/);
+  assert.match(solBaseHtml, /deBridge DLN/);
+  assert.match(solBaseHtml, /Mayan Swift/);
+  assert.match(solBaseHtml, /LI\.FI/);
+  assert.match(solBaseHtml, /25 bps/);
+  assert.match(solBaseHtml, /\/\?mode=bridge&fromChain=solana&toChain=base&tokenIn=USDC&amount=100/);
+  assert.match(solBaseHtml, /npx @moni73\/swap-widget bridge --from solana --to base --token USDC --amount 100/);
+  // Contains links to the other 11 corridors
+  const otherLinks = solBaseHtml.match(/href="\/bridge\/[a-z]+-to-[a-z]+"/g) || [];
+  assert.equal(otherLinks.length, 11);
+  assert.doesNotMatch(solBaseHtml, /href="\/bridge\/solana-to-base"/);
+
+  // 2) GET /bridge/base-to-arbitrum
+  const baseArb = await call("/bridge/base-to-arbitrum");
+  assert.equal(baseArb.status, 200);
+  assert.match(baseArb.headers.get("content-type") || "", /text\/html/);
+  const baseArbHtml = await baseArb.text();
+  assert.match(baseArbHtml, /<title>Bridge Base to Arbitrum/);
+  assert.match(baseArbHtml, /<link rel="canonical" href="https:\/\/route\.monis\.dpdns\.org\/bridge\/base-to-arbitrum">/);
+  assert.match(baseArbHtml, /\/\?mode=bridge&fromChain=base&toChain=arbitrum&tokenIn=USDC&amount=100/);
+  assert.match(baseArbHtml, /npx @moni73\/swap-widget bridge --from base --to arbitrum --token USDC --amount 100/);
+
+  // 3) Invalid corridor returns 404
+  const bad = await call("/bridge/foo-to-bar");
+  assert.equal(bad.status, 404);
+  assert.match(bad.headers.get("content-type") || "", /text\/html/);
+  const badHtml = await bad.text();
+  assert.match(badHtml, /Bridge corridor not found/);
+
+  // 4) GET /robots.txt
+  const robots = await call("/robots.txt");
+  assert.equal(robots.status, 200);
+  const robotsText = await robots.text();
+  assert.match(robotsText, /User-agent: \*/);
+  assert.match(robotsText, /Sitemap: https:\/\/route\.monis\.dpdns\.org\/sitemap\.xml/);
+
+  // 5) GET /sitemap.xml lists / + all 12 curated /bridge/<from>-to-<to> URLs
+  const sm = await call("/sitemap.xml");
+  assert.equal(sm.status, 200);
+  assert.match(sm.headers.get("content-type") || "", /application\/xml/);
+  const smXml = await sm.text();
+  assert.match(smXml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(smXml, /<loc>https:\/\/route\.monis\.dpdns\.org\/<\/loc>/);
+  for (const slug of [
+    "base-to-arbitrum",
+    "solana-to-base",
+    "ethereum-to-base",
+    "base-to-solana",
+    "ethereum-to-arbitrum",
+    "arbitrum-to-base",
+    "solana-to-ethereum",
+    "ethereum-to-solana",
+    "base-to-optimism",
+    "base-to-polygon",
+    "arbitrum-to-solana",
+    "polygon-to-base"
+  ]) {
+    assert.match(smXml, new RegExp(`<loc>https://route\\.monis\\.dpdns\\.org/bridge/${slug}</loc>`));
+  }
+});
