@@ -430,13 +430,25 @@ function errorResponse(error, id) {
 
 function normalizeChain(value) {
   const key = String(value || "").trim().toLowerCase();
-  if (key === "eth") return "ethereum";
-  if (key === "bnb") return "bsc";
-  if (key === "matic") return "polygon";
-  if (!CHAINS[key]) {
+  const aliasMap = {
+    "1": "ethereum",
+    "10": "optimism",
+    "56": "bsc",
+    "101": "solana",
+    "137": "polygon",
+    "8453": "base",
+    "42161": "arbitrum",
+    "792703809": "solana",
+    eth: "ethereum",
+    bnb: "bsc",
+    matic: "polygon",
+    solana: "solana"
+  };
+  const mapped = aliasMap[key] || key;
+  if (!CHAINS[mapped]) {
     throw new ApiError(400, "UNSUPPORTED_CHAIN", `Unsupported chain "${value}". Use one of: ${CHAIN_KEYS.join(", ")}.`, { supported: CHAIN_KEYS });
   }
-  return key;
+  return mapped;
 }
 
 function isEvmAddress(value) {
@@ -948,7 +960,46 @@ function usdImpact(amountInUsd, amountOutUsd) {
   return Number((((b / a) - 1) * 100).toFixed(4));
 }
 
+const QUOTE_CHAIN_ALIASES = ["chain", "fromChain", "srcChain", "network", "chainId"];
+const QUOTE_TOKEN_IN_ALIASES = ["tokenIn", "fromToken", "srcToken", "sellToken", "from", "inputMint"];
+const QUOTE_TOKEN_OUT_ALIASES = ["tokenOut", "toToken", "dstToken", "buyToken", "to", "outputMint"];
+const QUOTE_AMOUNT_IN_ALIASES = ["amountIn", "amount", "sellAmount", "value"];
+const QUOTE_AMOUNT_IN_RAW_ALIASES = ["amountInRaw", "amountRaw", "sellAmountRaw"];
+const QUOTE_PARAM_KEYS = [
+  ...QUOTE_CHAIN_ALIASES,
+  ...QUOTE_TOKEN_IN_ALIASES,
+  ...QUOTE_TOKEN_OUT_ALIASES,
+  ...QUOTE_AMOUNT_IN_ALIASES,
+  ...QUOTE_AMOUNT_IN_RAW_ALIASES
+];
+
+function pickAlias(source, keys) {
+  if (!source) return undefined;
+  let firstPresent;
+  for (const key of keys) {
+    const value = typeof source.get === "function" ? source.get(key) : source[key];
+    if (value !== undefined && value !== null) {
+      if (firstPresent === undefined) firstPresent = value;
+      if (String(value).trim() !== "") return value;
+    }
+  }
+  return firstPresent;
+}
+
+function normalizeQuoteArgs(raw = {}) {
+  return {
+    ...raw,
+    chain: pickAlias(raw, QUOTE_CHAIN_ALIASES),
+    tokenIn: pickAlias(raw, QUOTE_TOKEN_IN_ALIASES),
+    tokenOut: pickAlias(raw, QUOTE_TOKEN_OUT_ALIASES),
+    amountIn: pickAlias(raw, QUOTE_AMOUNT_IN_ALIASES),
+    amountInRaw: pickAlias(raw, QUOTE_AMOUNT_IN_RAW_ALIASES),
+    taker: pickAlias(raw, ["taker", "sender"])
+  };
+}
+
 async function quote(args, env = {}) {
+  args = normalizeQuoteArgs(args);
   const chainKey = normalizeChain(args.chain);
   const cfg = CHAINS[chainKey];
   const provider = String(args.provider || (cfg.type === "evm" ? "kyberswap" : "jupiter")).trim().toLowerCase();
@@ -1218,6 +1269,7 @@ async function quoteZeroX(cfg, tokenIn, tokenOut, amountInRaw, args = {}, env = 
 }
 
 async function swapCompare(args, env = {}) {
+  args = normalizeQuoteArgs(args);
   const chainKey = normalizeChain(args.chain);
   const cfg = CHAINS[chainKey];
   if (cfg.type !== "evm") {
@@ -3438,11 +3490,12 @@ async function callTool(name, args, env = {}) {
     return chainsPayload();
   }
   if (name === "get_swap_quote") {
-    requireArgs(args, ["chain", "tokenIn", "tokenOut"]);
-    if (!args.amountIn && !args.amountInRaw) {
+    const qArgs = normalizeQuoteArgs(args);
+    requireArgs(qArgs, ["chain", "tokenIn", "tokenOut"]);
+    if (!qArgs.amountIn && !qArgs.amountInRaw) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amountIn or amountInRaw.");
     }
-    return quote(args, env);
+    return quote(qArgs, env);
   }
   if (name === "build_swap_transaction") {
     requireArgs(args, ["chain"]);
@@ -3717,6 +3770,9 @@ export default {
       if (path === "/e4c9a17b3f5248d0a6e18c4b9d20f73a.txt") {
         return textResponse("e4c9a17b3f5248d0a6e18c4b9d20f73a");
       }
+      if (path === "/a94e7c3f8b214d609e5f1a3c7d82b4e6.txt") {
+        return textResponse("a94e7c3f8b214d609e5f1a3c7d82b4e6");
+      }
       if (path === "/sitemap.xml") {
         return new Response(sitemapXml(origin), {
           status: 200,
@@ -3786,19 +3842,30 @@ export default {
         }
         if (path === "/api/quote") {
           if (method !== "GET") return methodNotAllowed("GET");
+          const hasQuoteParam = QUOTE_PARAM_KEYS.some((k) => url.searchParams.has(k));
+          const quoteArgs = hasQuoteParam
+            ? {
+                chain: pickAlias(url.searchParams, QUOTE_CHAIN_ALIASES),
+                tokenIn: pickAlias(url.searchParams, QUOTE_TOKEN_IN_ALIASES),
+                tokenOut: pickAlias(url.searchParams, QUOTE_TOKEN_OUT_ALIASES),
+                amountIn: pickAlias(url.searchParams, QUOTE_AMOUNT_IN_ALIASES),
+                amountInRaw: pickAlias(url.searchParams, QUOTE_AMOUNT_IN_RAW_ALIASES)
+              }
+            : {
+                chain: "base",
+                tokenIn: "ETH",
+                tokenOut: "USDC",
+                amountIn: "0.05"
+              };
           const result = await quote({
-            chain: url.searchParams.get("chain"),
-            tokenIn: url.searchParams.get("tokenIn"),
-            tokenOut: url.searchParams.get("tokenOut"),
-            amountIn: url.searchParams.get("amountIn"),
-            amountInRaw: url.searchParams.get("amountInRaw"),
+            ...quoteArgs,
             tokenInDecimals: url.searchParams.get("tokenInDecimals"),
             tokenOutDecimals: url.searchParams.get("tokenOutDecimals"),
             taker: url.searchParams.get("taker") || url.searchParams.get("sender"),
             slippageBps: url.searchParams.get("slippageBps"),
             provider: url.searchParams.get("provider") || undefined
           }, env);
-          return jsonResponse(result, 200, rateHeaders);
+          return jsonResponse(hasQuoteParam ? result : { ...result, defaultShowcase: true }, 200, rateHeaders);
         }
         if (path === "/api/swap/compare") {
           if (method !== "GET" && method !== "POST") return methodNotAllowed("GET, POST");

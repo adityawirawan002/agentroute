@@ -2082,3 +2082,100 @@ test("programmatic bridge SEO pages, 404 invalid corridor, /robots.txt, and /sit
     assert.match(smXml, new RegExp(`<loc>https://route\\.monis\\.dpdns\\.org/bridge/${slug}</loc>`));
   }
 });
+
+test("GET /api/quote normalizes caller parameter aliases and numeric chainIds", async (t) => {
+  const seenUrls = [];
+  withFetch(t, async (url) => {
+    seenUrls.push(url);
+    if (url.includes("api.jup.ag/swap/v2/order")) {
+      return json(jupOrder({ inAmount: "50000000" }));
+    }
+    return json(kyberQuote());
+  });
+
+  // 1) fromChain=8453 + fromToken + toToken + amount
+  const baseAlias = await callJson("/api/quote?fromChain=8453&fromToken=ETH&toToken=USDC&amount=0.05");
+  assert.equal(baseAlias.response.status, 200);
+  assert.equal(baseAlias.body.ok, true);
+  assert.equal(baseAlias.body.chain, "base");
+  assert.equal(baseAlias.body.defaultShowcase, undefined);
+  assert.match(seenUrls.at(-1), /\/base\/api\/v1\/routes/);
+  assert.match(seenUrls.at(-1), /amountIn=50000000000000000/);
+
+  // 2) srcChain=42161 + srcToken + dstToken + sellAmount
+  const arbAlias = await callJson("/api/quote?srcChain=42161&srcToken=ETH&dstToken=USDC&sellAmount=0.02");
+  assert.equal(arbAlias.response.status, 200);
+  assert.equal(arbAlias.body.chain, "arbitrum");
+  assert.match(seenUrls.at(-1), /\/arbitrum\/api\/v1\/routes/);
+  assert.match(seenUrls.at(-1), /amountIn=20000000000000000/);
+
+  // 3) network=137 + sellToken + buyToken + value
+  const polyAlias = await callJson("/api/quote?network=137&sellToken=USDC&buyToken=WETH&value=10");
+  assert.equal(polyAlias.response.status, 200);
+  assert.equal(polyAlias.body.chain, "polygon");
+  assert.match(seenUrls.at(-1), /\/polygon\/api\/v1\/routes/);
+  assert.match(seenUrls.at(-1), /amountIn=10000000/);
+
+  // 4) chainId=10 + from + to + amount
+  const opAlias = await callJson("/api/quote?chainId=10&from=ETH&to=USDC&amount=0.01");
+  assert.equal(opAlias.response.status, 200);
+  assert.equal(opAlias.body.chain, "optimism");
+  assert.match(seenUrls.at(-1), /\/optimism\/api\/v1\/routes/);
+
+  // 5) chainId=1 (ethereum) and chainId=56 (bsc)
+  const ethAlias = await callJson("/api/quote?chainId=1&fromToken=ETH&toToken=USDC&amount=0.01");
+  assert.equal(ethAlias.response.status, 200);
+  assert.equal(ethAlias.body.chain, "ethereum");
+  const bscAlias = await callJson("/api/quote?chainId=56&fromToken=BNB&toToken=USDC&amount=0.01");
+  assert.equal(bscAlias.response.status, 200);
+  assert.equal(bscAlias.body.chain, "bsc");
+
+  // 6) chainId=101 + inputMint + outputMint + amount (solana)
+  const solAlias = await callJson("/api/quote?chainId=101&inputMint=SOL&outputMint=USDC&amount=0.05");
+  assert.equal(solAlias.response.status, 200);
+  assert.equal(solAlias.body.chain, "solana");
+  assert.match(seenUrls.at(-1), /api\.jup\.ag\/swap\/v2\/order/);
+  assert.match(seenUrls.at(-1), /amount=50000000/);
+});
+
+test("bare GET /api/quote defaults to Base ETH->USDC 0.05 showcase while preserving 400 validation", async (t) => {
+  const seenUrls = [];
+  withFetch(t, async (url) => {
+    seenUrls.push(url);
+    return json(kyberQuote());
+  });
+
+  // Bare /api/quote -> 200 with defaultShowcase: true
+  const bare = await callJson("/api/quote");
+  assert.equal(bare.response.status, 200);
+  assert.equal(bare.body.ok, true);
+  assert.equal(bare.body.chain, "base");
+  assert.equal(bare.body.defaultShowcase, true);
+  assert.match(seenUrls.at(-1), /\/base\/api\/v1\/routes/);
+  assert.match(seenUrls.at(-1), /amountIn=50000000000000000/);
+
+  // Partial or invalid alias inputs still return 400
+  const partialMissing = await callJson("/api/quote?fromChain=8453&fromToken=ETH&toToken=USDC");
+  assert.equal(partialMissing.response.status, 400);
+  assert.equal(partialMissing.body.error.code, "MISSING_AMOUNT");
+
+  const badChain = await callJson("/api/quote?fromChain=999999&fromToken=ETH&toToken=USDC&amount=0.05");
+  assert.equal(badChain.response.status, 400);
+  assert.equal(badChain.body.error.code, "UNSUPPORTED_CHAIN");
+
+  const sameTok = await callJson("/api/quote?fromChain=8453&fromToken=USDC&toToken=USDC&amount=1");
+  assert.equal(sameTok.response.status, 400);
+  assert.equal(sameTok.body.error.code, "SAME_TOKEN");
+
+  const negAmt = await callJson("/api/quote?fromChain=8453&fromToken=ETH&toToken=USDC&amount=-0.5");
+  assert.equal(negAmt.response.status, 400);
+  assert.equal(negAmt.body.error.code, "INVALID_AMOUNT");
+});
+
+test("GET /a94e7c3f8b214d609e5f1a3c7d82b4e6.txt serves exact IndexNow verification key", async (t) => {
+  noFetch(t);
+  const res = await call("/a94e7c3f8b214d609e5f1a3c7d82b4e6.txt");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  assert.equal(await res.text(), "a94e7c3f8b214d609e5f1a3c7d82b4e6");
+});
