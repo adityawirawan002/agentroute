@@ -735,7 +735,7 @@ test("OpenAPI, server manifest, llms.txt, fees, and well-known metadata are live
   const server = await callJson("/server.json");
   assert.equal(server.response.status, 200);
   assert.equal(server.body.name, "io.github.adityawirawan002/agentroute");
-  assert.equal(server.body.version, "2.3.0");
+  assert.equal(server.body.version, "2.3.1");
   assert.equal(server.body.remotes[0].url, "https://route.monis.dpdns.org/mcp");
 
   const llms = await call("/llms.txt");

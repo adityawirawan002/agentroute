@@ -1,6 +1,6 @@
 {
   "name": "agentroute",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "type": "module",
   "description": "AgentRoute v2.3 — 10-rail DeFi router: 59-chain cross-chain bridge (Relay.link + deBridge DLN + Across Protocol + Mayan Swift v2 + LI.FI), DEX aggregator (KyberSwap + ParaSwap/Velora v6.2 + 0x Swap API v2 + Jupiter Ultra), MEV-protected CoW Swap API, and free 8-tool MCP server.",
   "license": "MIT",
