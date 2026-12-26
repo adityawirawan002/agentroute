@@ -985,6 +985,27 @@ const QUOTE_PARAM_KEYS = [
   ...QUOTE_AMOUNT_IN_ALIASES,
   ...QUOTE_AMOUNT_IN_RAW_ALIASES
 ];
+const BRIDGE_ORIGIN_CHAIN_ALIASES = ["originChain", "originChainId", "fromChain", "fromChainId", "srcChain", "sourceChain", "from"];
+const BRIDGE_DEST_CHAIN_ALIASES = ["destinationChain", "destinationChainId", "toChain", "toChainId", "dstChain", "destChain", "targetChain", "to"];
+const BRIDGE_ORIGIN_CURRENCY_ALIASES = ["originCurrency", "fromToken", "srcToken", "tokenIn", "inputToken", "sellToken", "originToken", "token", "currency", "asset"];
+const BRIDGE_DEST_CURRENCY_ALIASES = ["destinationCurrency", "toToken", "dstToken", "destToken", "tokenOut", "outputToken", "buyToken", "destinationToken", "token", "currency", "asset"];
+const BRIDGE_AMOUNT_ALIASES = ["amount", "amountIn", "sellAmount", "value"];
+const BRIDGE_AMOUNT_RAW_ALIASES = ["amountRaw", "amountInRaw", "sellAmountRaw"];
+const BRIDGE_PARAM_KEYS = [
+  ...BRIDGE_ORIGIN_CHAIN_ALIASES,
+  ...BRIDGE_DEST_CHAIN_ALIASES,
+  ...BRIDGE_ORIGIN_CURRENCY_ALIASES,
+  ...BRIDGE_DEST_CURRENCY_ALIASES,
+  ...BRIDGE_AMOUNT_ALIASES,
+  ...BRIDGE_AMOUNT_RAW_ALIASES
+];
+const BRIDGE_COMPARE_SHOWCASE_DEFAULTS = {
+  originChain: "base",
+  destinationChain: "polygon",
+  originCurrency: "USDC",
+  destinationCurrency: "USDC",
+  amount: "100"
+};
 
 function pickAlias(source, keys) {
   if (!source) return undefined;
@@ -1008,6 +1029,25 @@ function normalizeQuoteArgs(raw = {}) {
     amountIn: pickAlias(raw, QUOTE_AMOUNT_IN_ALIASES),
     amountInRaw: pickAlias(raw, QUOTE_AMOUNT_IN_RAW_ALIASES),
     taker: pickAlias(raw, ["taker", "sender"])
+  };
+}
+
+function normalizeBridgeArgs(raw = {}) {
+  const originCurrency = pickAlias(raw, BRIDGE_ORIGIN_CURRENCY_ALIASES);
+  const destinationCurrency = pickAlias(raw, BRIDGE_DEST_CURRENCY_ALIASES);
+  return {
+    ...raw,
+    originChain: pickAlias(raw, BRIDGE_ORIGIN_CHAIN_ALIASES),
+    destinationChain: pickAlias(raw, BRIDGE_DEST_CHAIN_ALIASES),
+    originCurrency: originCurrency !== undefined ? originCurrency : destinationCurrency,
+    destinationCurrency: destinationCurrency !== undefined ? destinationCurrency : originCurrency,
+    amount: pickAlias(raw, BRIDGE_AMOUNT_ALIASES),
+    amountRaw: pickAlias(raw, BRIDGE_AMOUNT_RAW_ALIASES),
+    originDecimals: pickAlias(raw, ["originDecimals", "tokenInDecimals"]),
+    destinationDecimals: pickAlias(raw, ["destinationDecimals", "tokenOutDecimals"]),
+    user: pickAlias(raw, ["user", "sender", "taker"]),
+    recipient: pickAlias(raw, ["recipient", "receiver"]),
+    slippageBps: pickAlias(raw, ["slippageBps", "slippageTolerance"])
   };
 }
 
@@ -1848,6 +1888,7 @@ function resolveRelayCurrency(chainInfo, value, decimalsOverride, label) {
 }
 
 async function bridgeQuote(args, env = {}) {
+  args = normalizeBridgeArgs(args);
   const explicitProvider = args.provider ? String(args.provider).trim().toLowerCase() : "";
   const provider = explicitProvider || "relay";
   if (provider === "debridge" || provider === "dln") {
@@ -2438,6 +2479,7 @@ async function lifiQuote(args, env = {}) {
 }
 
 async function bridgeCompare(args, env = {}) {
+  args = normalizeBridgeArgs(args);
   const originChain = await resolveRelayChain(args.originChain ?? args.originChainId, "originChain");
   const destinationChain = await resolveRelayChain(args.destinationChain ?? args.destinationChainId, "destinationChain");
 
@@ -4385,6 +4427,7 @@ export default {
 
       if (
         path === "/api/health" ||
+        path === "/health" ||
         path === "/api/chains" ||
         path === "/api/quote" ||
         path === "/api/swap/compare" ||
@@ -4403,7 +4446,7 @@ export default {
           "x-ratelimit-remaining": String(rate.remaining)
         };
 
-        if (path === "/api/health") {
+        if (path === "/api/health" || path === "/health") {
           if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
           return jsonResponse(healthPayload(env), 200, rateHeaders);
         }
@@ -4477,20 +4520,10 @@ export default {
           if (method !== "GET" && method !== "POST") return methodNotAllowed("GET, POST");
           let params;
           if (method === "POST") {
-            params = await readJsonBody(request, 100000);
+            params = normalizeBridgeArgs(await readJsonBody(request, 100000));
           } else {
             params = {
-              originChain: url.searchParams.get("originChain") || url.searchParams.get("originChainId"),
-              destinationChain: url.searchParams.get("destinationChain") || url.searchParams.get("destinationChainId"),
-              originCurrency: url.searchParams.get("originCurrency"),
-              destinationCurrency: url.searchParams.get("destinationCurrency"),
-              amount: url.searchParams.get("amount") || url.searchParams.get("amountIn"),
-              amountRaw: url.searchParams.get("amountRaw") || url.searchParams.get("amountInRaw"),
-              originDecimals: url.searchParams.get("originDecimals"),
-              destinationDecimals: url.searchParams.get("destinationDecimals"),
-              user: url.searchParams.get("user"),
-              recipient: url.searchParams.get("recipient"),
-              slippageBps: url.searchParams.get("slippageBps") || url.searchParams.get("slippageTolerance"),
+              ...normalizeBridgeArgs(url.searchParams),
               provider: url.searchParams.get("provider") || "relay"
             };
           }
@@ -4500,25 +4533,38 @@ export default {
         if (path === "/api/bridge/compare") {
           if (method !== "GET" && method !== "POST") return methodNotAllowed("GET, POST");
           let params;
+          let defaultShowcase = false;
           if (method === "POST") {
-            params = await readJsonBody(request, 100000);
+            params = normalizeBridgeArgs(await readJsonBody(request, 100000));
           } else {
-            params = {
-              originChain: url.searchParams.get("originChain") || url.searchParams.get("originChainId"),
-              destinationChain: url.searchParams.get("destinationChain") || url.searchParams.get("destinationChainId"),
-              originCurrency: url.searchParams.get("originCurrency"),
-              destinationCurrency: url.searchParams.get("destinationCurrency"),
-              amount: url.searchParams.get("amount") || url.searchParams.get("amountIn"),
-              amountRaw: url.searchParams.get("amountRaw") || url.searchParams.get("amountInRaw"),
-              originDecimals: url.searchParams.get("originDecimals"),
-              destinationDecimals: url.searchParams.get("destinationDecimals"),
-              user: url.searchParams.get("user"),
-              recipient: url.searchParams.get("recipient"),
-              slippageBps: url.searchParams.get("slippageBps") || url.searchParams.get("slippageTolerance")
-            };
+            const hasBridgeParam = BRIDGE_PARAM_KEYS.some((k) => url.searchParams.has(k));
+            const normalized = normalizeBridgeArgs(url.searchParams);
+            if (!hasBridgeParam) {
+              defaultShowcase = true;
+              params = {
+                ...normalized,
+                ...BRIDGE_COMPARE_SHOWCASE_DEFAULTS
+              };
+            } else {
+              const originChain = normalized.originChain !== undefined ? normalized.originChain : BRIDGE_COMPARE_SHOWCASE_DEFAULTS.originChain;
+              const destinationChain = normalized.destinationChain !== undefined
+                ? normalized.destinationChain
+                : (String(originChain).trim().toLowerCase() === "polygon" || String(originChain).trim() === "137" ? "base" : BRIDGE_COMPARE_SHOWCASE_DEFAULTS.destinationChain);
+              const originCurrency = normalized.originCurrency !== undefined ? normalized.originCurrency : BRIDGE_COMPARE_SHOWCASE_DEFAULTS.originCurrency;
+              const destinationCurrency = normalized.destinationCurrency !== undefined ? normalized.destinationCurrency : originCurrency;
+              const hasAmount = normalized.amount !== undefined || normalized.amountRaw !== undefined;
+              params = {
+                ...normalized,
+                originChain,
+                destinationChain,
+                originCurrency,
+                destinationCurrency,
+                amount: hasAmount ? normalized.amount : BRIDGE_COMPARE_SHOWCASE_DEFAULTS.amount
+              };
+            }
           }
           const result = await bridgeCompare(params, env);
-          return jsonResponse(result, 200, rateHeaders);
+          return jsonResponse(defaultShowcase ? { ...result, defaultShowcase: true } : result, 200, rateHeaders);
         }
         if (path === "/api/mev-quote") {
           if (method !== "GET" && method !== "POST") return methodNotAllowed("GET, POST");
@@ -4550,7 +4596,23 @@ export default {
               headers: corsHeaders({ "content-type": "application/json; charset=utf-8" })
             });
           }
-          if (method !== "POST") return methodNotAllowed("POST");
+          if (method === "GET") {
+            return jsonResponse({
+              ok: true,
+              protocol: "mcp-jsonrpc-2.0",
+              protocolVersion: MCP_PROTOCOL,
+              transport: "streamable-http",
+              endpoint: `${origin}/mcp`,
+              method: "POST",
+              discovery: `${origin}/.well-known/mcp.json`,
+              serverInfo: { name: SERVICE, title: "AgentRoute", version: VERSION },
+              auth: "none",
+              toolsCount: TOOL_DEFS.length,
+              tools: [...TOOL_NAMES],
+              usage: `Send JSON-RPC 2.0 POST requests to ${origin}/mcp (initialize, tools/list, tools/call).`
+            }, 200, { ...rateHeaders, "cache-control": "public, max-age=300" });
+          }
+          if (method !== "POST") return methodNotAllowed("GET, HEAD, POST, DELETE, OPTIONS");
           return handleMcp(request, env);
         }
       }

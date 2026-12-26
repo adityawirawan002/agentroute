@@ -2386,7 +2386,7 @@ test("dynamic 1200x630 SVG OG cards (/og/default.svg, /og/bridge/<from>-to-<to>.
   assert.doesNotMatch(xssSvg, /<script>/i);
 });
 
-test("POST / JSON-RPC routes to MCP and HEAD /mcp returns 200 while non-JSON POST / and GET /mcp stay 405", async (t) => {
+test("POST / JSON-RPC routes to MCP, HEAD /mcp and GET /mcp return 200 discovery while non-JSON POST / and PUT /mcp stay 405", async (t) => {
   noFetch(t);
   const initRes = await call("/", {
     method: "POST",
@@ -2422,7 +2422,20 @@ test("POST / JSON-RPC routes to MCP and HEAD /mcp returns 200 while non-JSON POS
   assert.equal(await headMcp.text(), "");
 
   const getMcp = await call("/mcp", { method: "GET" });
-  assert.equal(getMcp.status, 405);
+  assert.equal(getMcp.status, 200);
+  assert.equal(getMcp.headers.get("content-type"), "application/json; charset=utf-8");
+  assert.equal(getMcp.headers.get("access-control-allow-origin"), "*");
+  const mcpMeta = await getMcp.json();
+  assert.equal(mcpMeta.ok, true);
+  assert.equal(mcpMeta.protocol, "mcp-jsonrpc-2.0");
+  assert.equal(mcpMeta.endpoint, "https://route.monis.dpdns.org/mcp");
+  assert.equal(mcpMeta.method, "POST");
+  assert.equal(mcpMeta.serverInfo.name, "agentroute");
+  assert.equal(mcpMeta.toolsCount, listBody.result.tools.length);
+  assert.ok(Array.isArray(mcpMeta.tools) && mcpMeta.tools.length === mcpMeta.toolsCount);
+
+  const putMcp = await call("/mcp", { method: "PUT" });
+  assert.equal(putMcp.status, 405);
 });
 
 test("GET and HEAD /feed.xml and /feed.json serve 40 verified bridge corridors with strict XML escaping and HTML discovery", async (t) => {
@@ -2515,4 +2528,95 @@ test("GET and HEAD /feed.xml and /feed.json serve 40 verified bridge corridors w
       /<link rel="alternate" type="application\/feed\+json"[^>]+href="https:\/\/route\.monis\.dpdns\.org\/feed\.json">/
     );
   }
+});
+
+test("GET /health alias mirrors /api/health with CORS and HEAD support", async (t) => {
+  noFetch(t);
+  const ipInit = { headers: { "cf-connecting-ip": "198.51.100.31" } };
+  const [apiHealth, aliasHealth, headHealth, postHealth] = await Promise.all([
+    callJson("/api/health", ipInit),
+    callJson("/health", ipInit),
+    call("/health", { method: "HEAD", ...ipInit }),
+    call("/health", { method: "POST", ...ipInit })
+  ]);
+  assert.equal(aliasHealth.response.status, 200);
+  assert.equal(aliasHealth.response.headers.get("access-control-allow-origin"), "*");
+  assert.equal(aliasHealth.body.ok, true);
+  assert.equal(aliasHealth.body.service, apiHealth.body.service);
+  assert.equal(aliasHealth.body.version, apiHealth.body.version);
+  assert.deepEqual(aliasHealth.body.chains, apiHealth.body.chains);
+  assert.equal(headHealth.status, 200);
+  assert.equal(headHealth.headers.get("access-control-allow-origin"), "*");
+  assert.equal(postHealth.status, 405);
+});
+
+test("GET /api/bridge/compare supports showcase defaults, alternate aliases, and strict 400 validation", async (t) => {
+  const seenRelay = [];
+  withFetch(t, async (url, init) => {
+    if (url.startsWith("https://api.relay.link/quote")) {
+      const body = JSON.parse(init.body);
+      seenRelay.push(body);
+      return json({
+        steps: [{ id: "deposit", items: [{ data: { to: "0x0" } }] }],
+        fees: { app: { amount: "250000", amountFormatted: "0.25", amountUsd: "0.25" } },
+        details: {
+          currencyIn: { amount: body.amount, amountFormatted: "100" },
+          currencyOut: { amount: "99600000", amountFormatted: "99.6" }
+        }
+      });
+    }
+    if (url.startsWith("https://dln.debridge.finance/")) {
+      return new Response("down", { status: 503 });
+    }
+    if (url.startsWith("https://app.across.to/")) {
+      return new Response("down", { status: 503 });
+    }
+    if (url.startsWith("https://api.relay.link/chains")) {
+      return json({ chains: [] });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  // 1) Bare GET /api/bridge/compare -> 200 with defaultShowcase: true (Base -> Polygon, 100 USDC)
+  const ipInit = { headers: { "cf-connecting-ip": "198.51.100.32" } };
+  const bare = await callJson("/api/bridge/compare", ipInit);
+  assert.equal(bare.response.status, 200, JSON.stringify(bare.body));
+  assert.equal(bare.body.ok, true);
+  assert.equal(bare.body.defaultShowcase, true);
+  assert.equal(bare.body.bestProvider, "relay");
+  assert.equal(seenRelay.at(-1).originChainId, 8453);
+  assert.equal(seenRelay.at(-1).destinationChainId, 137);
+  assert.equal(seenRelay.at(-1).amount, "100000000");
+
+  // 2) Alternate aliases: fromChain, toChain, token, amount
+  const aliased = await callJson("/api/bridge/compare?fromChain=base&toChain=polygon&token=USDC&amount=100", ipInit);
+  assert.equal(aliased.response.status, 200, JSON.stringify(aliased.body));
+  assert.equal(aliased.body.ok, true);
+  assert.equal(aliased.body.defaultShowcase, undefined);
+  assert.equal(seenRelay.at(-1).originChainId, 8453);
+  assert.equal(seenRelay.at(-1).destinationChainId, 137);
+
+  // 3) Partial corridor aliases (srcChain + dstChain omitting token & amount)
+  const partial = await callJson("/api/bridge/compare?srcChain=8453&dstChain=42161", ipInit);
+  assert.equal(partial.response.status, 200, JSON.stringify(partial.body));
+  assert.equal(partial.body.ok, true);
+  assert.equal(seenRelay.at(-1).originChainId, 8453);
+  assert.equal(seenRelay.at(-1).destinationChainId, 42161);
+
+  // 4) Explicitly invalid chain, invalid token, invalid amount, and same-chain same-token still return 400
+  const badChain = await callJson("/api/bridge/compare?fromChain=notachain&toChain=polygon&token=USDC&amount=100", ipInit);
+  assert.equal(badChain.response.status, 400);
+  assert.equal(badChain.body.error.code, "UNSUPPORTED_BRIDGE_CHAIN");
+
+  const badToken = await callJson("/api/bridge/compare?fromChain=base&toChain=polygon&token=FAKECOIN999&amount=100", ipInit);
+  assert.equal(badToken.response.status, 400);
+  assert.equal(badToken.body.error.code, "UNKNOWN_CURRENCY");
+
+  const badAmt = await callJson("/api/bridge/compare?fromChain=base&toChain=polygon&token=USDC&amount=-5", ipInit);
+  assert.equal(badAmt.response.status, 400);
+  assert.equal(badAmt.body.error.code, "INVALID_AMOUNT");
+
+  const sameRoute = await callJson("/api/bridge/compare?fromChain=base&toChain=base&token=USDC&amount=100", ipInit);
+  assert.equal(sameRoute.response.status, 400);
+  assert.equal(sameRoute.body.error.code, "SAME_TOKEN");
 });
