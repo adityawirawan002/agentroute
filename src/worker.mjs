@@ -3038,6 +3038,15 @@ function escHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+function escXml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 function safeJsonLd(obj) {
   return JSON.stringify(obj)
     .replace(/</g, "\\u003c")
@@ -3373,6 +3382,8 @@ function renderBridgeSeoPage(corridor, origin) {
   <meta name="twitter:description" content="${escHtml(description)}">
   <meta name="twitter:image" content="${escHtml(ogImage)}">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="AgentRoute — Verified Bridge Corridors RSS Feed" href="${escHtml(origin)}/feed.xml">
+  <link rel="alternate" type="application/feed+json" title="AgentRoute — Verified Bridge Corridors JSON Feed" href="${escHtml(origin)}/feed.json">
   <script type="application/ld+json">${safeJsonLd(jsonLd)}</script>
   <script type="application/ld+json">${safeJsonLd(faqJsonLd)}</script>
   <style>${BRIDGE_SEO_CSS}</style>
@@ -3710,6 +3721,115 @@ function sitemapXml(origin) {
     (c) => `  <url><loc>${origin}/bridge/${c.slug}</loc><changefreq>daily</changefreq><priority>0.9</priority></url>`
   ).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n${bridgeUrls}\n  <url><loc>${origin}/openapi.json</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n  <url><loc>${origin}/llms.txt</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n</urlset>\n`;
+}
+
+function bridgeCorridorFeedRecord(corridor, baseOrigin, pubDateIso) {
+  const from = BRIDGE_SEO_CHAIN_META[corridor.from] || { key: corridor.from, name: corridor.from, vm: "EVM", native: "ETH", popular: "USDC" };
+  const to = BRIDGE_SEO_CHAIN_META[corridor.to] || { key: corridor.to, name: corridor.to, vm: "EVM", native: "ETH", popular: "USDC" };
+  const isCrossVm = from.vm !== to.vm;
+  const rails = isCrossVm
+    ? ["Relay.link", "deBridge DLN", "Mayan Swift", "LI.FI"]
+    : ["Relay.link", "Across Protocol", "deBridge DLN", "Mayan Swift", "LI.FI"];
+  const url = `${baseOrigin}/bridge/${corridor.slug}`;
+  const title = `Bridge ${from.name} to ${to.name} (${corridor.eta}) — Non-Custodial Multi-Rail Corridor | AgentRoute`;
+  const summary = `Non-custodial ${from.name} to ${to.name} cross-chain bridge corridor (ETA ${corridor.eta}). Compare live routes across ${rails.join(", ")} for ${from.popular} -> ${to.popular}. Zero custody, zero KYC, unsigned transaction calldata, transparent 0.25% (25 bps) protocol fee.`;
+  const tags = ["bridge", "cross-chain", "non-custodial", from.key, to.key];
+  if (to.key === "polygon" || from.key === "polygon") tags.push("polymarket");
+  if (to.key === "solana" || from.key === "solana") tags.push("solana");
+  return {
+    id: url,
+    url,
+    title,
+    summary,
+    content_text: summary,
+    date_published: pubDateIso,
+    tags,
+    slug: corridor.slug,
+    from: from.name,
+    to: to.name,
+    eta: corridor.eta,
+    rails
+  };
+}
+
+function renderRssFeed(origin, corridors = BRIDGE_SEO_CORRIDORS, now = new Date()) {
+  const baseOrigin = String(origin || DEFAULT_ORIGIN).replace(/\/+$/, "");
+  const pubDate = now.toUTCString();
+  const pubDateIso = now.toISOString();
+  const itemsXml = corridors
+    .map((corridor) => {
+      const item = bridgeCorridorFeedRecord(corridor, baseOrigin, pubDateIso);
+      const categories = [
+        "<category>Cross-Chain Bridge</category>",
+        `<category>${escXml(item.from)}</category>`,
+        `<category>${escXml(item.to)}</category>`
+      ].join("\n      ");
+      return [
+        "    <item>",
+        `      <title>${escXml(item.title)}</title>`,
+        `      <link>${escXml(item.url)}</link>`,
+        `      <guid isPermaLink="true">${escXml(item.url)}</guid>`,
+        `      <description>${escXml(item.summary)}</description>`,
+        `      <pubDate>${escXml(pubDate)}</pubDate>`,
+        `      ${categories}`,
+        "    </item>"
+      ].join("\n");
+    })
+    .join("\n");
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    "  <channel>",
+    "    <title>AgentRoute — 40 Verified Non-Custodial Cross-Chain Bridge Corridors</title>",
+    `    <link>${escXml(`${baseOrigin}/`)}</link>`,
+    "    <description>Live-verified non-custodial cross-chain bridge corridors comparing Relay.link, Across Protocol, deBridge DLN, Mayan Swift, and LI.FI with zero KYC and a transparent 0.25% protocol fee.</description>",
+    "    <language>en-us</language>",
+    `    <lastBuildDate>${escXml(pubDate)}</lastBuildDate>`,
+    "    <ttl>5</ttl>",
+    `    <atom:link href="${escXml(`${baseOrigin}/feed.xml`)}" rel="self" type="application/rss+xml"/>`,
+    itemsXml,
+    "  </channel>",
+    "</rss>",
+    ""
+  ].join("\n");
+}
+
+function renderJsonFeed(origin, corridors = BRIDGE_SEO_CORRIDORS, now = new Date()) {
+  const baseOrigin = String(origin || DEFAULT_ORIGIN).replace(/\/+$/, "");
+  const pubDateIso = now.toISOString();
+  return {
+    version: "https://jsonfeed.org/version/1.1",
+    title: "AgentRoute — 40 Verified Non-Custodial Cross-Chain Bridge Corridors",
+    home_page_url: `${baseOrigin}/`,
+    feed_url: `${baseOrigin}/feed.json`,
+    description:
+      "Live-verified non-custodial cross-chain bridge corridors comparing Relay.link, Across Protocol, deBridge DLN, Mayan Swift, and LI.FI with zero KYC and a transparent 0.25% protocol fee.",
+    icon: `${baseOrigin}/favicon.svg`,
+    favicon: `${baseOrigin}/favicon.svg`,
+    language: "en-US",
+    authors: [{ name: "AgentRoute", url: `${baseOrigin}/` }],
+    items: corridors.map((corridor) => {
+      const item = bridgeCorridorFeedRecord(corridor, baseOrigin, pubDateIso);
+      return {
+        id: item.id,
+        url: item.url,
+        title: item.title,
+        summary: item.summary,
+        content_text: item.content_text,
+        date_published: item.date_published,
+        tags: item.tags,
+        _agentroute: {
+          slug: item.slug,
+          from: corridor.from,
+          to: corridor.to,
+          eta: item.eta,
+          rails: item.rails,
+          nonCustodial: true,
+          feeBps: RELAY_FEE_BPS
+        }
+      };
+    })
+  };
 }
 
 const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#07090c"/><path d="M14 42c8-18 16-18 24 0M14 22c8 18 16 18 24 0" fill="none" stroke="#f2b45c" stroke-width="4" stroke-linecap="round"/><circle cx="46" cy="32" r="5" fill="#69e6b4"/></svg>`;
@@ -4214,6 +4334,26 @@ export default {
           headers: corsHeaders({ "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" })
         });
       }
+      if (path === "/feed.xml") {
+        if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
+        return new Response(method === "HEAD" ? null : renderRssFeed(origin), {
+          status: 200,
+          headers: corsHeaders({
+            "content-type": "application/rss+xml; charset=utf-8",
+            "cache-control": "public, max-age=300, s-maxage=300"
+          })
+        });
+      }
+      if (path === "/feed.json") {
+        if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
+        return new Response(method === "HEAD" ? null : JSON.stringify(renderJsonFeed(origin), null, 2), {
+          status: 200,
+          headers: corsHeaders({
+            "content-type": "application/feed+json; charset=utf-8",
+            "cache-control": "public, max-age=300, s-maxage=300"
+          })
+        });
+      }
       if (path === "/llms.txt") {
         return textResponse(
           llmsTxt(origin) +
@@ -4459,6 +4599,7 @@ export {
   buildZeroX,
   chainsPayload,
   debridgeQuote,
+  escXml,
   feesPayload,
   formatUnits,
   healthPayload,
@@ -4469,6 +4610,8 @@ export {
   quote,
   quoteParaswap,
   quoteZeroX,
+  renderJsonFeed,
+  renderRssFeed,
   buildTransaction,
   resetBridgeChainsCache,
   resolveToken,

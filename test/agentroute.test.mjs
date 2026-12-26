@@ -23,8 +23,11 @@ import worker, {
   SOL_FEE_RECEIVER,
   VERSION,
   ZEROX_FEE_BPS,
+  escXml,
   formatUnits,
   parseAmount,
+  renderJsonFeed,
+  renderRssFeed,
   resetBridgeChainsCache,
   verifyAcrossFee,
   verifyCowFee,
@@ -2420,4 +2423,96 @@ test("POST / JSON-RPC routes to MCP and HEAD /mcp returns 200 while non-JSON POS
 
   const getMcp = await call("/mcp", { method: "GET" });
   assert.equal(getMcp.status, 405);
+});
+
+test("GET and HEAD /feed.xml and /feed.json serve 40 verified bridge corridors with strict XML escaping and HTML discovery", async (t) => {
+  noFetch(t);
+  const rssRes = await call("/feed.xml");
+  assert.equal(rssRes.status, 200);
+  assert.equal(rssRes.headers.get("content-type"), "application/rss+xml; charset=utf-8");
+  assert.equal(rssRes.headers.get("access-control-allow-origin"), "*");
+  assert.equal(rssRes.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+  assert.ok(rssRes.headers.get("content-security-policy"));
+
+  const xml = await rssRes.text();
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(xml, /<rss version="2\.0" xmlns:atom="http:\/\/www\.w3\.org\/2005\/Atom">/);
+  assert.match(
+    xml,
+    /<atom:link href="https:\/\/route\.monis\.dpdns\.org\/feed\.xml" rel="self" type="application\/rss\+xml"\/>/
+  );
+  const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+  assert.equal(items.length, 40);
+  assert.equal(BRIDGE_SEO_CORRIDORS.length, 40);
+  for (const corridor of BRIDGE_SEO_CORRIDORS) {
+    assert.ok(xml.includes(`<link>https://route.monis.dpdns.org/bridge/${corridor.slug}</link>`), `missing corridor ${corridor.slug}`);
+  }
+  assert.match(xml, /Relay\.link/);
+  assert.match(xml, /Zero custody, zero KYC/);
+
+  const rssHead = await call("/feed.xml", { method: "HEAD" });
+  assert.equal(rssHead.status, 200);
+  assert.equal(rssHead.headers.get("content-type"), "application/rss+xml; charset=utf-8");
+  assert.equal(rssHead.headers.get("access-control-allow-origin"), "*");
+  assert.equal(rssHead.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+  assert.equal(await rssHead.text(), "");
+
+  const rssPost = await call("/feed.xml", { method: "POST" });
+  assert.equal(rssPost.status, 405);
+
+  // Strict XML entity escaping for & < > " '
+  assert.equal(escXml(`a&b<c>d"e'f`), "a&amp;b&lt;c&gt;d&quot;e&apos;f");
+  const hostileXml = renderRssFeed("https://route.monis.dpdns.org", [
+    { slug: "base-to-arbitrum", from: "base", to: "arbitrum", eta: `<5s & "fast" 'now'>` }
+  ]);
+  assert.doesNotMatch(hostileXml, /<5s/);
+  assert.match(hostileXml, /&lt;5s &amp; &quot;fast&quot; &apos;now&apos;&gt;/);
+
+  const jsonRes = await call("/feed.json");
+  assert.equal(jsonRes.status, 200);
+  assert.equal(jsonRes.headers.get("content-type"), "application/feed+json; charset=utf-8");
+  assert.equal(jsonRes.headers.get("access-control-allow-origin"), "*");
+  assert.equal(jsonRes.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+
+  const feed = await jsonRes.json();
+  assert.equal(feed.version, "https://jsonfeed.org/version/1.1");
+  assert.equal(feed.home_page_url, "https://route.monis.dpdns.org/");
+  assert.equal(feed.feed_url, "https://route.monis.dpdns.org/feed.json");
+  assert.equal(feed.items.length, 40);
+  for (let i = 0; i < BRIDGE_SEO_CORRIDORS.length; i++) {
+    const corridor = BRIDGE_SEO_CORRIDORS[i];
+    const item = feed.items[i];
+    assert.equal(item.url, `https://route.monis.dpdns.org/bridge/${corridor.slug}`);
+    assert.equal(item.id, item.url);
+    assert.match(item.summary, /Relay\.link/);
+    assert.match(item.summary, /Zero custody, zero KYC/);
+  }
+  // Also verify renderJsonFeed helper directly
+  const directJson = renderJsonFeed("https://route.monis.dpdns.org");
+  assert.equal(directJson.items.length, 40);
+
+  const jsonHead = await call("/feed.json", { method: "HEAD" });
+  assert.equal(jsonHead.status, 200);
+  assert.equal(jsonHead.headers.get("content-type"), "application/feed+json; charset=utf-8");
+  assert.equal(jsonHead.headers.get("access-control-allow-origin"), "*");
+  assert.equal(jsonHead.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+  assert.equal(await jsonHead.text(), "");
+
+  const jsonPost = await call("/feed.json", { method: "POST" });
+  assert.equal(jsonPost.status, 405);
+
+  // HTML <head> discovery links on both homepage and SSR corridor pages
+  for (const pagePath of ["/", "/bridge/base-to-arbitrum", "/bridge/solana-to-polygon"]) {
+    const pageRes = await call(pagePath);
+    assert.equal(pageRes.status, 200);
+    const html = await pageRes.text();
+    assert.match(
+      html,
+      /<link rel="alternate" type="application\/rss\+xml"[^>]+href="https:\/\/route\.monis\.dpdns\.org\/feed\.xml">/
+    );
+    assert.match(
+      html,
+      /<link rel="alternate" type="application\/feed\+json"[^>]+href="https:\/\/route\.monis\.dpdns\.org\/feed\.json">/
+    );
+  }
 });
