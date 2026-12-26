@@ -4017,6 +4017,17 @@ async function readJsonBody(request, maxBytes = 100000) {
   }
 }
 
+async function isRootJsonRpcPost(request) {
+  const ct = (request.headers.get("content-type") || "").toLowerCase();
+  if (ct.includes("application/json")) return true;
+  try {
+    const raw = (await request.clone().text()).trim();
+    return (raw.startsWith("{") || raw.startsWith("[")) && raw.includes('"jsonrpc"');
+  } catch {
+    return false;
+  }
+}
+
 async function handleMcp(request, env = {}) {
   let payload;
   try {
@@ -4102,6 +4113,11 @@ export default {
 
     try {
       if (path === "/" || path === "/index.html") {
+        if (method === "POST" && path === "/" && (await isRootJsonRpcPost(request))) {
+          const rate = checkRateLimit(request, env);
+          if (!rate.allowed) return rateLimitResponse(rate);
+          return handleMcp(request, env);
+        }
         if (method !== "GET" && method !== "HEAD") return methodNotAllowed("GET");
         const page = PAGE_HTML.startsWith("__PAGE") ? "<!doctype html><title>AgentRoute</title><h1>AgentRoute</h1>" : PAGE_HTML;
         return htmlResponse(page);
@@ -4389,6 +4405,12 @@ export default {
         }
         if (path === "/mcp") {
           if (method === "DELETE") return new Response(null, { status: 204, headers: corsHeaders() });
+          if (method === "HEAD") {
+            return new Response(null, {
+              status: 200,
+              headers: corsHeaders({ "content-type": "application/json; charset=utf-8" })
+            });
+          }
           if (method !== "POST") return methodNotAllowed("POST");
           return handleMcp(request, env);
         }
