@@ -3172,6 +3172,7 @@ const BRIDGE_SEO_BY_SLUG = new Map(BRIDGE_SEO_CORRIDORS.map((c) => [c.slug, c]))
 const BRIDGE_SEO_CSS = `
 :root{--bg:#07090c;--panel:#0c1118;--panel2:#101722;--line:#1e2a38;--line2:#2a3a4d;--text:#e8eef6;--muted:#8b9aab;--dim:#7a889a;--amber:#f2b45c;--amber2:#ffd28a;--mint:#69e6b4;--blue:#8fb4ff;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
 *{box-sizing:border-box}
+html,body{max-width:100%}
 body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15.5px;line-height:1.6;-webkit-font-smoothing:antialiased}
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(900px 480px at 80% -10%,rgba(242,180,92,.10),transparent 62%),radial-gradient(680px 440px at 8% 12%,rgba(105,230,180,.06),transparent 60%)}
 a{color:var(--blue);text-decoration:none}
@@ -3183,8 +3184,8 @@ a:hover{text-decoration:underline}
 .nav{display:flex;gap:18px;align-items:center;flex-wrap:wrap;font-size:13.5px}
 .nav a{color:var(--muted)}
 .nav a:hover{color:var(--text);text-decoration:none}
-.wrap{max-width:1080px;margin:0 auto;padding:38px 24px 68px}
-.eyebrow{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mint);border:1px solid rgba(105,230,180,.28);background:rgba(105,230,180,.07);padding:4px 10px;border-radius:999px;margin-bottom:14px}
+.wrap{max-width:1080px;width:100%;margin:0 auto;padding:38px 24px 68px}
+.eyebrow{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mint);border:1px solid rgba(105,230,180,.28);background:rgba(105,230,180,.07);padding:4px 10px;border-radius:999px;margin-bottom:14px;max-width:100%;overflow-wrap:anywhere}
 h1{margin:0 0 14px;font-size:clamp(30px,4.5vw,48px);line-height:1.06;letter-spacing:-.035em}
 h1 em{font-style:normal;color:var(--amber)}
 h2{margin:34px 0 14px;font-size:20px;letter-spacing:-.02em}
@@ -3198,11 +3199,11 @@ h2{margin:34px 0 14px;font-size:20px;letter-spacing:-.02em}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .kpi b{display:block;font-family:var(--mono);font-size:18px;color:var(--text)}
 .kpi span{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
-.codebox{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:14px 16px;margin:0 0 16px;overflow-x:auto}
+.codebox{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:14px 16px;margin:0 0 16px;max-width:100%;min-width:0;overflow-x:auto}
 .codebox .lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);margin-bottom:6px;display:block}
-.codebox code{font-family:var(--mono);font-size:12.5px;color:var(--mint);white-space:pre}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:24px}
-.table-wrap{overflow-x:auto}
+.codebox code{display:block;max-width:100%;overflow-x:auto;font-family:var(--mono);font-size:12.5px;color:var(--mint);white-space:pre}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:24px;max-width:100%;min-width:0}
+.table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
 th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);background:var(--panel2)}
@@ -3222,10 +3223,18 @@ tr:last-child td{border-bottom:0}
 .funnel p{margin:0 0 14px;color:var(--muted);max-width:68ch;font-size:14.5px}
 .funnel .cta-row{margin:0}
 .faq-list{display:grid;gap:12px;margin:0 0 26px}
-.faq-item{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.faq-item{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;max-width:100%;min-width:0}
 .faq-item h3{margin:0 0 6px;font-size:15.5px;color:var(--text)}
-.faq-item p{margin:0;font-size:14px;color:var(--muted)}
-.foot{margin-top:46px;padding-top:20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.faq-item p{margin:0;font-size:14px;color:var(--muted);overflow-wrap:anywhere;word-break:break-word}
+.foot{margin-top:46px;padding-top:20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+.foot span,.lede,.funnel p,a{overflow-wrap:anywhere}
+@media (max-width:600px){
+  .top{padding:12px 16px}
+  .wrap{padding:24px 16px 48px}
+  .btn{max-width:100%;white-space:normal;text-align:center}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid{grid-template-columns:minmax(0,1fr)}
+}
 `;
 
 function getRelatedBridgeCorridors(corridor, limit = 8) {

@@ -2620,3 +2620,18 @@ test("GET /api/bridge/compare supports showcase defaults, alternate aliases, and
   assert.equal(sameRoute.response.status, 400);
   assert.equal(sameRoute.body.error.code, "SAME_TOKEN");
 });
+
+test("Wave 37A conversion UX: mobile overflow guards on / and /bridge/base-to-polygon", async () => {
+  const rootRes = await worker.fetch(new Request("https://route.monis.dpdns.org/"), {});
+  assert.equal(rootRes.status, 200);
+  const rootHtml = await rootRes.text();
+  assert.match(rootHtml, /\.mcp-copy li\{[^}]*overflow-wrap:anywhere/);
+  assert.match(rootHtml, /\.mcp-copy code\{[^}]*overflow-wrap:anywhere/);
+
+  const bridgeRes = await worker.fetch(new Request("https://route.monis.dpdns.org/bridge/base-to-polygon"), {});
+  assert.equal(bridgeRes.status, 200);
+  const bridgeHtml = await bridgeRes.text();
+  assert.match(bridgeHtml, /\.codebox code\{[^}]*overflow-x:auto/);
+  assert.match(bridgeHtml, /\.table-wrap\{[^}]*max-width:100%[^}]*overflow-x:auto/);
+  assert.match(bridgeHtml, /\.faq-item p\{[^}]*overflow-wrap:anywhere/);
+});
