@@ -2635,3 +2635,85 @@ test("Wave 37A conversion UX: mobile overflow guards on / and /bridge/base-to-po
   assert.match(bridgeHtml, /\.table-wrap\{[^}]*max-width:100%[^}]*overflow-x:auto/);
   assert.match(bridgeHtml, /\.faq-item p\{[^}]*overflow-wrap:anywhere/);
 });
+
+test("Wave 43B MCP actionable deep-links across all 5 AgentRoute execution tools", async (t) => {
+  resetBridgeChainsCache();
+  withFetch(t, async (url) => {
+    if (url.startsWith("https://aggregator-api.kyberswap.com") && url.includes("/routes")) return json(kyberQuote());
+    if (url.startsWith("https://aggregator-api.kyberswap.com") && url.includes("/build")) return json(kyberBuild());
+    if (url === "https://api.relay.link/chains") return json(relayChainsMock());
+    if (url === "https://api.relay.link/quote") return json(relayQuoteMock());
+    if (url === "https://api.cow.fi/base/api/v1/quote") return json(cowQuoteMock());
+    return new Response("upstream unavailable", { status: 503 });
+  });
+
+  const callMcp = async (id, name, args) => {
+    const { response, body } = await callJson("/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })
+    });
+    assert.equal(response.status, 200);
+    assert.equal(body.result.isError, false);
+    return body.result.structuredContent;
+  };
+
+  const swapQ = await callMcp(431, "get_swap_quote", {
+    chain: "arbitrum",
+    tokenIn: "ETH",
+    tokenOut: "USDC",
+    amountIn: "0.01"
+  });
+  assert.equal(
+    swapQ.executeUrl,
+    "https://route.monis.dpdns.org/?chain=arbitrum&tokenIn=ETH&tokenOut=USDC&amount=0.01"
+  );
+
+  const swapB = await callMcp(432, "build_swap_transaction", {
+    chain: "base",
+    routeSummary: kyberQuote().data.routeSummary,
+    sender: EVM_SENDER,
+    slippageBps: 50
+  });
+  assert.ok(swapB.executeUrl.startsWith("https://route.monis.dpdns.org/?chain=base&"));
+  assert.ok(swapB.executeUrl.includes("tokenIn="));
+  assert.ok(swapB.executeUrl.includes("tokenOut="));
+
+  const bridgeQ = await callMcp(433, "get_cross_chain_bridge_quote", {
+    originChain: "base",
+    destinationChain: "arbitrum",
+    originCurrency: "ETH",
+    destinationCurrency: "USDC",
+    amount: "0.01"
+  });
+  assert.equal(
+    bridgeQ.executeUrl,
+    "https://route.monis.dpdns.org/?mode=bridge&fromChain=base&toChain=arbitrum&tokenIn=ETH&amount=0.01"
+  );
+  assert.equal(bridgeQ.corridorUrl, "https://route.monis.dpdns.org/bridge/base-to-arbitrum");
+
+  const bridgeCmp = await callMcp(434, "compare_bridge_quotes", {
+    originChain: "base",
+    destinationChain: "arbitrum",
+    originCurrency: "ETH",
+    destinationCurrency: "USDC",
+    amount: "0.01"
+  });
+  assert.equal(
+    bridgeCmp.executeUrl,
+    "https://route.monis.dpdns.org/?mode=bridge&fromChain=base&toChain=arbitrum&tokenIn=ETH&amount=0.01"
+  );
+  assert.equal(bridgeCmp.corridorUrl, "https://route.monis.dpdns.org/bridge/base-to-arbitrum");
+
+  const mevQ = await callMcp(435, "get_mev_protected_quote", {
+    chain: "base",
+    sellToken: "WETH",
+    buyToken: "USDC",
+    amountIn: "0.01"
+  });
+  assert.equal(
+    mevQ.executeUrl,
+    "https://route.monis.dpdns.org/?chain=base&tokenIn=WETH&tokenOut=USDC&amount=0.01"
+  );
+  resetBridgeChainsCache();
+});

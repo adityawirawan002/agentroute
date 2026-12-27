@@ -4051,6 +4051,35 @@ function requireArgs(args, names) {
   }
 }
 
+const ROUTE_BASE_URL = "https://route.monis.dpdns.org";
+
+function buildRouteSwapExecuteUrl({ chain = "", tokenIn = "", tokenOut = "", amount = "" } = {}) {
+  const parts = [];
+  if (chain) parts.push(`chain=${encodeURIComponent(String(chain))}`);
+  if (tokenIn) parts.push(`tokenIn=${encodeURIComponent(String(tokenIn))}`);
+  if (tokenOut) parts.push(`tokenOut=${encodeURIComponent(String(tokenOut))}`);
+  if (amount !== undefined && amount !== null && String(amount) !== "") {
+    parts.push(`amount=${encodeURIComponent(String(amount))}`);
+  }
+  return parts.length ? `${ROUTE_BASE_URL}/?${parts.join("&")}` : `${ROUTE_BASE_URL}/`;
+}
+
+function buildRouteBridgeUrls({ fromChain = "", toChain = "", tokenIn = "", amount = "" } = {}) {
+  const from = String(fromChain || "").trim().toLowerCase();
+  const to = String(toChain || "").trim().toLowerCase();
+  const parts = ["mode=bridge"];
+  if (from) parts.push(`fromChain=${encodeURIComponent(from)}`);
+  if (to) parts.push(`toChain=${encodeURIComponent(to)}`);
+  if (tokenIn) parts.push(`tokenIn=${encodeURIComponent(String(tokenIn))}`);
+  if (amount !== undefined && amount !== null && String(amount) !== "") {
+    parts.push(`amount=${encodeURIComponent(String(amount))}`);
+  }
+  const executeUrl = `${ROUTE_BASE_URL}/?${parts.join("&")}`;
+  const slug = from && to && from !== to ? `${from}-to-${to}` : "";
+  const corridorUrl = slug && BRIDGE_SEO_BY_SLUG.has(slug) ? `${ROUTE_BASE_URL}/bridge/${slug}` : null;
+  return { executeUrl, ...(corridorUrl ? { corridorUrl } : {}) };
+}
+
 async function callTool(name, args, env = {}) {
   if (!TOOL_NAMES.has(name)) {
     throw new ApiError(400, "UNKNOWN_TOOL", `Unknown tool: ${name}.`, { tools: [...TOOL_NAMES] });
@@ -4064,11 +4093,29 @@ async function callTool(name, args, env = {}) {
     if (!qArgs.amountIn && !qArgs.amountInRaw) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amountIn or amountInRaw.");
     }
-    return quote(qArgs, env);
+    const res = await quote(qArgs, env);
+    return {
+      ...res,
+      executeUrl: buildRouteSwapExecuteUrl({
+        chain: res?.chain || qArgs.chain,
+        tokenIn: res?.tokenIn?.symbol || res?.tokenIn?.address || qArgs.tokenIn,
+        tokenOut: res?.tokenOut?.symbol || res?.tokenOut?.address || qArgs.tokenOut,
+        amount: res?.amountIn || qArgs.amountIn || qArgs.amountInRaw || ""
+      })
+    };
   }
   if (name === "build_swap_transaction") {
     requireArgs(args, ["chain"]);
-    return buildTransaction(args, env);
+    const res = await buildTransaction(args, env);
+    return {
+      ...res,
+      executeUrl: buildRouteSwapExecuteUrl({
+        chain: res?.chain || args.chain,
+        tokenIn: res?.tokenIn?.symbol || res?.tokenIn?.address || args.tokenIn || args.routeSummary?.tokenIn || args.priceRoute?.srcToken || "",
+        tokenOut: res?.tokenOut?.symbol || res?.tokenOut?.address || args.tokenOut || args.routeSummary?.tokenOut || args.priceRoute?.destToken || "",
+        amount: res?.amountIn || args.amountIn || args.amountInRaw || ""
+      })
+    };
   }
   if (name === "list_bridge_chains") {
     return bridgeChainsPayload();
@@ -4078,21 +4125,49 @@ async function callTool(name, args, env = {}) {
     if (!args.amount && !args.amountRaw && !args.amountIn && !args.amountInRaw) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amount or amountRaw.");
     }
-    return bridgeQuote(args, env);
+    const res = await bridgeQuote(args, env);
+    return {
+      ...res,
+      ...buildRouteBridgeUrls({
+        fromChain: res?.originChain || args.originChain,
+        toChain: res?.destinationChain || args.destinationChain,
+        tokenIn: res?.currencyIn?.symbol || res?.currencyIn?.address || args.originCurrency,
+        amount: res?.amountIn || args.amount || args.amountIn || args.amountRaw || args.amountInRaw || ""
+      })
+    };
   }
   if (name === "compare_bridge_quotes") {
     requireArgs(args, ["originChain", "destinationChain", "originCurrency", "destinationCurrency"]);
     if (!args.amount && !args.amountRaw && !args.amountIn && !args.amountInRaw) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amount or amountRaw.");
     }
-    return bridgeCompare(args, env);
+    const res = await bridgeCompare(args, env);
+    const w = res?.winner || {};
+    return {
+      ...res,
+      ...buildRouteBridgeUrls({
+        fromChain: w.originChain || args.originChain,
+        toChain: w.destinationChain || args.destinationChain,
+        tokenIn: w.currencyIn?.symbol || w.currencyIn?.address || args.originCurrency,
+        amount: w.amountIn || args.amount || args.amountIn || args.amountRaw || args.amountInRaw || ""
+      })
+    };
   }
   if (name === "get_mev_protected_quote") {
     requireArgs(args, ["chain", "sellToken", "buyToken"]);
     if (!args.amountIn && !args.sellAmountBeforeFee && !args.amountInRaw && !args.amount) {
       throw new ApiError(400, "MISSING_ARGUMENT", "Provide amountIn or sellAmountBeforeFee.");
     }
-    return mevQuote(args);
+    const res = await mevQuote(args);
+    return {
+      ...res,
+      executeUrl: buildRouteSwapExecuteUrl({
+        chain: res?.chain || args.chain,
+        tokenIn: res?.sellToken?.symbol || res?.sellToken?.address || args.sellToken || args.tokenIn,
+        tokenOut: res?.buyToken?.symbol || res?.buyToken?.address || args.buyToken || args.tokenOut,
+        amount: res?.sellAmountBeforeFee || args.amountIn || args.amount || args.sellAmountBeforeFee || args.amountInRaw || ""
+      })
+    };
   }
   const token = resolveToken("solana", args.token, args.tokenDecimals);
   if (!token) throw new ApiError(400, "MISSING_ARGUMENT", "token is required.");
