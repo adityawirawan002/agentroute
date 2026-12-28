@@ -715,12 +715,16 @@ test("landing page is dark, complete, and contains the live quoter", async (t) =
   assert.match(html, /6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV/);
   assert.match(html, /mcp-remote/);
   assert.match(html, /@moni73\/swap-widget/);
+  assert.match(html, /@moni73\/swap-widget@1\.1\.0\/src\/widget\.js/);
+  assert.match(html, /polymarket-base/);
   assert.match(html, /npx @moni73\/swap-widget/);
   assert.match(html, /https:\/\/adityawirawan002\.github\.io\/cross-chain-swap-widget\//);
   assert.match(html, /https:\/\/sharp\.monis\.dpdns\.org\/\?tab=copy/);
   assert.match(html, /npx @moni73\/sharp-poly-cli/);
   assert.match(html, /https:\/\/swap\.monis\.dpdns\.org\//);
   assert.match(html, /npx @moni73\/solana-rug-swap-mcp/);
+  assert.match(html, /https:\/\/huggingface\.co\/datasets\/Moni73\/polymarket-whale-uma-perps-snapshot/);
+  assert.match(html, /https:\/\/huggingface\.co\/datasets\/Moni73\/solana-rug-safety-and-defi-funding-snapshot/);
   assert.doesNotMatch(html, /__PAGE_HTML__/);
 });
 
@@ -2650,7 +2654,7 @@ test("Wave 43B MCP actionable deep-links across all 5 AgentRoute execution tools
   const callMcp = async (id, name, args) => {
     const { response, body } = await callJson("/mcp", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.43" },
       body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })
     });
     assert.equal(response.status, 200);
